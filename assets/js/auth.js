@@ -27,12 +27,49 @@
 
   const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+  function normalizeSameOriginPath(pathname) {
+    const collapsed = String(pathname || '')
+      .replace(/^\/+/, '')
+      .replace(/\/{2,}/g, '/');
+    return '/' + collapsed;
+  }
+
+  function safeReplaceCleanUrl() {
+    if (!global.history || typeof global.history.replaceState !== 'function') return;
+    try {
+      const cleanPath = normalizeSameOriginPath(global.location.pathname);
+      if (global.location.search || cleanPath !== global.location.pathname) {
+        global.history.replaceState(null, '', cleanPath);
+      }
+    } catch (_err) {
+      // Abaikan jika History API dibatasi browser; jangan sampai menghentikan login
+    }
+  }
+
+  function safeNormalizePathOnly() {
+    if (!global.history || typeof global.history.replaceState !== 'function') return;
+    try {
+      const cleanPath = normalizeSameOriginPath(global.location.pathname);
+      if (cleanPath !== global.location.pathname) {
+        global.history.replaceState(
+          null,
+          '',
+          cleanPath + (global.location.search || '') + (global.location.hash || '')
+        );
+      }
+    } catch (_err) {
+      // Abaikan jika History API dibatasi browser
+    }
+  }
+
   function safeBadgeColor(color) {
     return ALLOWED_BADGE_COLORS.includes(color) ? color : '#4F46E5';
   }
 
   function getInitials(name) {
-    const clean = String(name || '').trim();
+    const clean = String(name || '')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .trim();
     if (!clean) return 'BK';
     const parts = clean.split(/\s+/).filter(Boolean);
     if (parts.length >= 2) {
@@ -155,6 +192,10 @@
     const iconEyeOpen = document.getElementById('iconEyeOpen');
     const iconEyeOff = document.getElementById('iconEyeOff');
 
+    if (!form || !emailInput || !passwordInput || !submitBtn || !statusBox) {
+      return;
+    }
+
     let isSubmitting = false;
 
     function showStatus(type, message) {
@@ -172,6 +213,7 @@
     }
 
     function setFieldError(inputEl, errorEl, message) {
+      if (!inputEl || !errorEl) return;
       if (message) {
         inputEl.setAttribute('aria-invalid', 'true');
         errorEl.textContent = message;
@@ -183,75 +225,15 @@
       }
     }
 
-    // Tampilkan pesan dari allowlist tetap (tidak pernah menempel teks mentah URL)
-    const params = new URLSearchParams(global.location.search);
-    const reasonKey = params.get('reason');
-    if (reasonKey && Object.prototype.hasOwnProperty.call(REASON_MESSAGES, reasonKey)) {
-      const info = REASON_MESSAGES[reasonKey];
-      showStatus(info.type, info.text);
-      if (global.history && typeof global.history.replaceState === 'function') {
-        global.history.replaceState(null, '', global.location.pathname);
-      }
+    function resetSubmitButton() {
+      isSubmitting = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Masuk';
     }
 
     const setup = createSupabaseClient();
-    if (setup.error) {
-      showStatus('error', setup.error);
-    }
 
-    togglePasswordBtn.addEventListener('click', () => {
-      const showing = passwordInput.type === 'text';
-      passwordInput.type = showing ? 'password' : 'text';
-      togglePasswordBtn.setAttribute('aria-pressed', String(!showing));
-      togglePasswordBtn.setAttribute(
-        'aria-label',
-        showing ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi'
-      );
-      iconEyeOpen.hidden = !showing;
-      iconEyeOff.hidden = showing;
-    });
-
-    emailInput.addEventListener('input', () => {
-      setFieldError(emailInput, emailError, '');
-      clearStatus();
-    });
-
-    passwordInput.addEventListener('input', () => {
-      setFieldError(passwordInput, passwordError, '');
-      clearStatus();
-    });
-
-    // Jika sesi masih aktif, langsung arahkan sesuai role
-    if (setup.client) {
-      (async () => {
-        try {
-          const { data, error } = await setup.client.auth.getUser();
-          if (error || !data || !data.user) return;
-
-          const { profile, error: profErr } = await fetchProfile(setup.client, data.user.id);
-          if (profErr) return;
-
-          if (!profile || profile.is_active !== true) {
-            await signOutLocal(setup.client);
-            showStatus('error', REASON_MESSAGES.inactive.text);
-            return;
-          }
-
-          const target = homeUrlForRole(profile.role, routes);
-          if (!target) {
-            await signOutLocal(setup.client);
-            showStatus('error', REASON_MESSAGES.role.text);
-            return;
-          }
-
-          showStatus('info', 'Sesi aktif ditemukan. Mengalihkan...');
-          global.location.replace(target);
-        } catch (_err) {
-          // Biarkan form login tetap siap dipakai
-        }
-      })();
-    }
-
+    // Pasang pencegat submit PALING AWAL sebelum baca/bersihkan URL atau cek sesi
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (isSubmitting) return;
@@ -328,14 +310,98 @@
       } catch (_err) {
         showStatus('error', 'Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi.');
       } finally {
-        isSubmitting = false;
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Masuk';
+        resetSubmitButton();
       }
     });
+
+    if (togglePasswordBtn && iconEyeOpen && iconEyeOff) {
+      togglePasswordBtn.addEventListener('click', () => {
+        const showing = passwordInput.type === 'text';
+        passwordInput.type = showing ? 'password' : 'text';
+        togglePasswordBtn.setAttribute('aria-pressed', String(!showing));
+        togglePasswordBtn.setAttribute(
+          'aria-label',
+          showing ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi'
+        );
+        iconEyeOpen.hidden = !showing;
+        iconEyeOff.hidden = showing;
+      });
+    }
+
+    emailInput.addEventListener('input', () => {
+      setFieldError(emailInput, emailError, '');
+      clearStatus();
+    });
+
+    passwordInput.addEventListener('input', () => {
+      setFieldError(passwordInput, passwordError, '');
+      clearStatus();
+    });
+
+    // Aktifkan tombol Masuk hanya setelah listener submit benar-benar terpasang
+    resetSubmitButton();
+
+    // Hindari tombol nyangkut di "Memproses..." saat kembali lewat tombol Back (bfcache)
+    global.addEventListener('pageshow', (event) => {
+      if (event.persisted) {
+        passwordInput.value = '';
+        resetSubmitButton();
+      }
+    });
+
+    // Tampilkan pesan dari allowlist tetap & rapikan URL (termasuk path // ganda & sisa query)
+    const params = new URLSearchParams(global.location.search);
+    const reasonKey = params.get('reason');
+    const hadCredentialQuery = params.has('email') || params.has('password');
+
+    if (reasonKey && Object.prototype.hasOwnProperty.call(REASON_MESSAGES, reasonKey)) {
+      const info = REASON_MESSAGES[reasonKey];
+      showStatus(info.type, info.text);
+    } else if (hadCredentialQuery) {
+      showStatus('info', 'Sisa data login di alamat browser sudah dibersihkan. Silakan ketik ulang email dan kata sandi.');
+    }
+
+    safeReplaceCleanUrl();
+
+    if (setup.error) {
+      showStatus('error', setup.error);
+    }
+
+    // Jika sesi masih aktif, langsung arahkan sesuai role
+    if (setup.client) {
+      (async () => {
+        try {
+          const { data, error } = await setup.client.auth.getUser();
+          if (error || !data || !data.user) return;
+
+          const { profile, error: profErr } = await fetchProfile(setup.client, data.user.id);
+          if (profErr) return;
+
+          if (!profile || profile.is_active !== true) {
+            await signOutLocal(setup.client);
+            showStatus('error', REASON_MESSAGES.inactive.text);
+            return;
+          }
+
+          const target = homeUrlForRole(profile.role, routes);
+          if (!target) {
+            await signOutLocal(setup.client);
+            showStatus('error', REASON_MESSAGES.role.text);
+            return;
+          }
+
+          showStatus('info', 'Sesi aktif ditemukan. Mengalihkan...');
+          global.location.replace(target);
+        } catch (_err) {
+          // Biarkan form login tetap siap dipakai
+        }
+      })();
+    }
   }
 
   function initProtectedPage(options) {
+    safeNormalizePathOnly();
+
     const loadingEl = document.getElementById('loadingState');
     const errorEl = document.getElementById('errorState');
     const errorMsgEl = document.getElementById('errorMessage');
