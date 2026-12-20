@@ -2119,6 +2119,9 @@
       if (tx.payment_status !== 'cancelled') {
         if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
           footer.push(
+            H.el('button', { type: 'button', className: 'btn-qris', style: { width: '100%', marginBottom: '8px' }, text: 'QRIS', onClick: () => openQrisModal(tx) })
+          );
+          footer.push(
             H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
               H.el('button', { type: 'button', className: 'btn-secondary', text: 'Bayar Cicil', onClick: () => openInstallmentModal(tx) }),
               H.el('button', { type: 'button', className: 'btn-success', text: 'Tandai Lunas', onClick: () => openConfirmFullPayModal(tx) })
@@ -2890,6 +2893,171 @@
         H.el('div', { className: 'detail-row' }, [H.el('span', { className: 'info-label', text: 'Nominal Lunas' }), H.el('span', { className: 'detail-row-val', style: { color: '#047857' }, text: H.formatRupiah(rem) })])
       ])
     ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, okBtn])]);
+  }
+
+  function openQrisModal(tx) {
+    state.payDraftKey = null;
+    state.payDraftSig = null;
+
+    const rem = Number(tx.remaining_amount);
+    let activeAmount = null;
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const amtInput = H.el('input', { id: 'admQrisAmt', type: 'text', inputmode: 'numeric', className: 'input', placeholder: 'Contoh: 45000' });
+    const amtErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+
+    const canvas = H.el('canvas', { className: 'qris-canvas', 'aria-label': 'Kode QRIS pembayaran' });
+    const amtDisplay = H.el('div', { className: 'qris-amount', text: '' });
+    const previewBox = H.el('div', { className: 'qris-preview', hidden: true }, [
+      H.el('div', { className: 'qris-label', text: 'Scan QRIS ini sesuai nominal' }),
+      amtDisplay,
+      canvas,
+      H.el('div', { className: 'alert is-info', style: { marginTop: '10px', marginBottom: '0', textAlign: 'left' }, text: 'Pastikan notifikasi dana masuk benar-benar terlihat sebelum menekan "Sudah Masuk, Simpan Bayar".' })
+    ]);
+
+    const saveBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-success',
+      text: 'Sudah Masuk, Simpan Bayar',
+      disabled: true
+    });
+    const backBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-secondary',
+      text: 'Kembali',
+      onClick: () => openDetailModal(tx.id)
+    });
+
+    function hidePreview() {
+      activeAmount = null;
+      previewBox.hidden = true;
+      saveBtn.disabled = true;
+    }
+
+    amtInput.addEventListener('input', () => {
+      amtErr.hidden = true;
+      alertBox.hidden = true;
+      hidePreview();
+    });
+
+    const fillBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-secondary',
+      style: { minHeight: '38px', fontSize: '12.5px', padding: '6px 10px' },
+      text: 'Isi Sisa (' + H.formatRupiah(rem) + ')',
+      onClick: () => {
+        amtInput.value = String(rem);
+        amtErr.hidden = true;
+        alertBox.hidden = true;
+        hidePreview();
+      }
+    });
+
+    const showBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-qris',
+      style: { width: '100%' },
+      text: 'Tampilkan QRIS',
+      onClick: () => {
+        amtErr.hidden = true;
+        alertBox.hidden = true;
+        const parsed = H.parsePositiveInteger(amtInput.value);
+        if (!parsed.ok) {
+          amtErr.textContent = parsed.message;
+          amtErr.hidden = false;
+          hidePreview();
+          return;
+        }
+        if (parsed.value > rem) {
+          amtErr.textContent = 'Nominal melebihi sisa tagihan (' + H.formatRupiah(rem) + ').';
+          amtErr.hidden = false;
+          hidePreview();
+          return;
+        }
+        if (!global.BKQris || typeof global.BKQris.buildDynamicQris !== 'function') {
+          alertBox.textContent = 'Modul QRIS belum termuat. Muat ulang halaman.';
+          alertBox.hidden = false;
+          return;
+        }
+        try {
+          const payload = global.BKQris.buildDynamicQris(parsed.value);
+          global.BKQris.renderQrToCanvas(canvas, payload, 240);
+          activeAmount = parsed.value;
+          amtDisplay.textContent = H.formatRupiah(parsed.value);
+          previewBox.hidden = false;
+          saveBtn.disabled = false;
+        } catch (err) {
+          hidePreview();
+          alertBox.textContent = err && err.message ? err.message : 'Gagal membuat barcode QRIS.';
+          alertBox.hidden = false;
+        }
+      }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (state.modalBusy || !activeAmount) return;
+      alertBox.hidden = true;
+      const sig = JSON.stringify({ txId: tx.id, amount: activeAmount, note: null, method: 'qris' });
+      if (!state.payDraftKey || state.payDraftSig !== sig) {
+        state.payDraftKey = H.generateUuid();
+        state.payDraftSig = sig;
+      }
+      state.modalBusy = true;
+      saveBtn.disabled = true;
+      backBtn.disabled = true;
+      showBtn.disabled = true;
+      fillBtn.disabled = true;
+      amtInput.disabled = true;
+      saveBtn.textContent = 'Menyimpan...';
+      try {
+        const { error } = await state.client.rpc('record_payment', {
+          p_idempotency_key: state.payDraftKey,
+          p_transaction_id: tx.id,
+          p_amount: activeAmount,
+          p_note: null,
+          p_payment_method: 'qris'
+        });
+        if (error) {
+          alertBox.textContent = H.mapSupabaseError(error).message;
+          alertBox.hidden = false;
+          return;
+        }
+        state.payDraftKey = null;
+        state.payDraftSig = null;
+        closeModal();
+        showToast('Pembayaran QRIS tersimpan', 'success');
+        await refreshAfterMutation();
+      } catch (_err) {
+        alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
+        alertBox.hidden = false;
+      } finally {
+        state.modalBusy = false;
+        saveBtn.disabled = !activeAmount;
+        backBtn.disabled = false;
+        showBtn.disabled = false;
+        fillBtn.disabled = false;
+        amtInput.disabled = false;
+        saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+      }
+    });
+
+    openModal('QRIS · ' + tx.transaction_number, [
+      alertBox,
+      H.el('div', { className: 'field' }, [
+        H.el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' } }, [
+          H.el('label', { for: 'admQrisAmt', style: { marginBottom: '0' }, text: 'Nominal (maks. ' + H.formatRupiah(rem) + ')' }),
+          fillBtn
+        ]),
+        amtInput,
+        amtErr
+      ]),
+      showBtn,
+      previewBox
+    ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, saveBtn])]);
+
+    amtInput.value = String(rem);
+    if (global.BKQris && typeof global.BKQris.hasStaticQris === 'function' && global.BKQris.hasStaticQris()) {
+      showBtn.click();
+    }
   }
 
   function openInstallmentModal(tx) {
