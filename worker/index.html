@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#312E81">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Pekerja — Pembukuan Bilal Kopi</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234338CA'/%3E%3Ctext x='50%25' y='54%25' font-family='sans-serif' font-size='26' font-weight='700' fill='white' text-anchor='middle' dominant-baseline='middle'%3EBK%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css?v=1.1.0">
+</head>
+<body>
+  <main class="page-app">
+    <div class="shell">
+
+      <section id="loadingState" class="card state-card" aria-live="polite">
+        <div class="card-title">Memeriksa sesi...</div>
+        <p class="card-desc">Mohon tunggu sebentar.</p>
+      </section>
+
+      <section id="errorState" class="card state-card" role="alert" hidden>
+        <div class="card-title">Gagal memuat halaman</div>
+        <p id="errorMessage" class="card-desc"></p>
+        <button id="retryBtn" class="btn-secondary" type="button">Coba lagi</button>
+      </section>
+
+      <div id="appContent" hidden>
+        <header class="app-topbar">
+          <div class="user-chip">
+            <div id="userAvatar" class="avatar" aria-hidden="true">BK</div>
+            <div>
+              <div id="userName" class="user-name">Pekerja</div>
+              <div class="user-sub">Pembukuan Bilal Kopi</div>
+            </div>
+          </div>
+          <button id="logoutBtn" class="btn-danger-outline btn-compact" type="button">Keluar</button>
+        </header>
+
+        <section class="hero-card">
+          <div class="brand-row">
+            <div>
+              <div class="brand-sub">Area Pekerja</div>
+              <div class="brand-name">Login Berhasil</div>
+            </div>
+          </div>
+          <p class="hero-desc">
+            Akses akun dan warna identitas kamu sudah terhubung ke database Supabase.
+          </p>
+        </section>
+
+        <section class="card" aria-label="Informasi sesi">
+          <div class="card-title">Status Akun</div>
+          <div class="info-list">
+            <div class="info-row">
+              <span class="info-label">Peran</span>
+              <span id="userRole" class="info-value">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-label">Email</span>
+              <span id="userEmail" class="info-value">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-label">Warna identitas</span>
+              <span class="info-value">
+                <span id="colorDot" class="color-dot" aria-hidden="true"></span>
+                <span id="colorText">-</span>
+              </span>
+            </div>
+            <div class="info-row">
+              <span class="info-label">Status</span>
+              <span class="pill ok">Aktif</span>
+            </div>
+          </div>
+          <p class="card-desc" style="margin-top: 14px;">
+            Tahap berikutnya: tab switcher (Saya / rekan / Belum Lunas), form tambah transaksi multi-item, bayar cicil, dan rekap harian.
+          </p>
+        </section>
+      </div>
+
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="../assets/js/config.js?v=1.1.0"></script>
+  <script src="../assets/js/auth.js?v=1.1.0"></script>
+  <script>
+    window.BKAuth.initProtectedPage({
+      requiredRole: 'worker',
+      loginUrl: '../index.html',
+      workerUrl: './index.html',
+      adminUrl: '../admin/index.html',
+      onReady: function ({ user, profile }) {
+        const color = window.BKAuth.safeBadgeColor(profile.badge_color);
+        const avatar = document.getElementById('userAvatar');
+        avatar.style.backgroundColor = color;
+        avatar.textContent = window.BKAuth.getInitials(profile.full_name);
+
+        document.getElementById('userName').textContent = profile.full_name;
+        document.getElementById('userRole').textContent = window.BKAuth.roleLabel(profile.role);
+        document.getElementById('userEmail').textContent = user.email || '-';
+        document.getElementById('colorDot').style.backgroundColor = color;
+        document.getElementById('colorText').textContent = color;
+      }
+    });
+  </script>
+</body>
+</html>
