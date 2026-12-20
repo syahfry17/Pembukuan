@@ -349,19 +349,27 @@
       }
     });
 
-    // Tampilkan pesan dari allowlist tetap & rapikan URL (termasuk path // ganda & sisa query)
+    // Tampilkan pesan dari allowlist tetap & jaga URL tetap rapi serta aman
     const params = new URLSearchParams(global.location.search);
     const reasonKey = params.get('reason');
+    const hasValidReason = Boolean(
+      reasonKey && Object.prototype.hasOwnProperty.call(REASON_MESSAGES, reasonKey)
+    );
     const hadCredentialQuery = params.has('email') || params.has('password');
 
-    if (reasonKey && Object.prototype.hasOwnProperty.call(REASON_MESSAGES, reasonKey)) {
+    if (hasValidReason) {
       const info = REASON_MESSAGES[reasonKey];
       showStatus(info.type, info.text);
     } else if (hadCredentialQuery) {
       showStatus('info', 'Sisa data login di alamat browser sudah dibersihkan. Silakan ketik ulang email dan kata sandi.');
     }
 
-    safeReplaceCleanUrl();
+    if (hadCredentialQuery || !hasValidReason) {
+      safeReplaceCleanUrl();
+    } else {
+      // Tetap pertahankan ?reason=signed_out/inactive/role, tapi rapikan // ganda menjadi /
+      safeNormalizePathOnly();
+    }
 
     if (setup.error) {
       showStatus('error', setup.error);
