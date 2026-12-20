@@ -372,6 +372,26 @@
     return lines.join('\n');
   }
 
+  function paymentMethodLabel(method) {
+    if (!method || method === 'cash') return 'Tunai';
+    if (method === 'qris') return 'QRIS';
+    if (method === 'transfer') return 'Transfer';
+    return String(method);
+  }
+
+  function debtAgeDaysWib(isoString) {
+    if (!isoString) return 0;
+    const dt = new Date(isoString);
+    if (Number.isNaN(dt.getTime())) return 0;
+    const txDateStr = wibDatePartsFormatter.format(dt);
+    const nowDateStr = todayWib();
+    if (!isValidDateStr(txDateStr) || !isValidDateStr(nowDateStr)) return 0;
+    const [ty, tm, td] = txDateStr.split('-').map(Number);
+    const [ny, nm, nd] = nowDateStr.split('-').map(Number);
+    const diffMs = Date.UTC(ny, nm - 1, nd) - Date.UTC(ty, tm - 1, td);
+    return Math.max(0, Math.floor(diffMs / 86400000));
+  }
+
   global.BKHelpers = {
     formatRupiah,
     formatRupiahInput,
@@ -393,6 +413,8 @@
     safeStorageGet,
     safeStorageSet,
     copyText,
-    buildReceiptText
+    buildReceiptText,
+    paymentMethodLabel,
+    debtAgeDaysWib
   };
 })(window);

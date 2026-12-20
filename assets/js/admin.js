@@ -33,7 +33,9 @@
     { id: 'void_payment', label: 'Void Bayar' },
     { id: 'update_profile', label: 'Ubah Profil' },
     { id: 'activate_user', label: 'Aktifkan' },
-    { id: 'deactivate_user', label: 'Nonaktifkan' }
+    { id: 'deactivate_user', label: 'Nonaktifkan' },
+    { id: 'mark_paid', label: 'Lunasi' },
+    { id: 'record_installment', label: 'Cicilan' }
   ];
 
   const ACTION_LABELS = {
@@ -44,7 +46,9 @@
     activate_user: 'Aktifkan Akun',
     deactivate_user: 'Nonaktifkan Akun',
     create_transaction: 'Catat Transaksi',
-    record_payment: 'Terima Pembayaran'
+    record_payment: 'Terima Pembayaran',
+    mark_paid: 'Lunasi Transaksi',
+    record_installment: 'Terima Cicilan'
   };
 
   function cleanInitials(name) {
@@ -715,7 +719,89 @@
     if (pagerEl) pagerEl.hidden = true;
   }
 
-  function buildTxCard(tx, showDate) {
+  function createMethodSelector(initialMethod, onChange) {
+    let selected = initialMethod || 'cash';
+    const options = [
+      { id: 'cash', label: 'Tunai' },
+      { id: 'qris', label: 'QRIS' },
+      { id: 'transfer', label: 'Transfer' }
+    ];
+    const buttons = [];
+    const wrap = H.el('div', { className: 'pay-method-row', role: 'group', 'aria-label': 'Metode pembayaran' });
+
+    function sync() {
+      buttons.forEach((b) => {
+        const active = b.dataset.method === selected;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    options.forEach((opt) => {
+      const btn = H.el('button', {
+        type: 'button',
+        className: 'pay-method-btn',
+        dataset: { method: opt.id },
+        text: opt.label,
+        onClick: () => {
+          if (btn.disabled) return;
+          selected = opt.id;
+          sync();
+          if (typeof onChange === 'function') onChange(selected);
+        }
+      });
+      buttons.push(btn);
+      wrap.appendChild(btn);
+    });
+
+    sync();
+    return {
+      node: wrap,
+      getValue: () => selected,
+      setDisabled: (flag) => {
+        buttons.forEach((b) => { b.disabled = Boolean(flag); });
+      }
+    };
+  }
+
+  async function fetchPayMetaByTx(rows) {
+    const metaMap = new Map();
+    if (!Array.isArray(rows) || rows.length === 0) return metaMap;
+    const creatorByTx = new Map();
+    const ids = [];
+    rows.forEach((tx) => {
+      if (tx && tx.id) {
+        ids.push(tx.id);
+        creatorByTx.set(tx.id, tx.created_by);
+      }
+    });
+    if (ids.length === 0) return metaMap;
+    try {
+      const { data, error } = await state.client
+        .from('transaction_payments')
+        .select('transaction_id, received_by, payment_method')
+        .in('transaction_id', ids)
+        .eq('status', 'valid');
+      if (error || !Array.isArray(data)) return metaMap;
+      data.forEach((p) => {
+        let entry = metaMap.get(p.transaction_id);
+        if (!entry) {
+          entry = { methods: new Set(), crossShift: false };
+          metaMap.set(p.transaction_id, entry);
+        }
+        entry.methods.add(p.payment_method || 'cash');
+        const creator = creatorByTx.get(p.transaction_id);
+        if (p.received_by && creator && p.received_by !== creator) {
+          entry.crossShift = true;
+        }
+      });
+    } catch (_err) {
+      // Badge tambahan bersifat opsional agar daftar utama tetap tampil
+    }
+    return metaMap;
+  }
+
+  function buildTxCard(tx, showDate, payMeta) {
     const color = getUserColor(tx.created_by);
     const creator = getUserName(tx.created_by);
     const st = H.statusInfo(tx.payment_status);
@@ -727,34 +813,58 @@
       );
     }
 
+    const isDebt = tx.payment_status === 'unpaid' || tx.payment_status === 'partial';
+    const ageDays = isDebt ? H.debtAgeDaysWib(tx.created_at) : 0;
+    const isOverdue = isDebt && ageDays >= 30;
+    const isCrossShift = Boolean(
+      (tx.paid_by && tx.paid_by !== tx.created_by) || (payMeta && payMeta.crossShift)
+    );
+    const pills = [];
+    if (isCrossShift) {
+      pills.push(H.el('span', { className: 'meta-pill meta-pill--cross', text: 'Lintas shift' }));
+    }
+    if (payMeta && payMeta.methods.size > 0) {
+      payMeta.methods.forEach((m) => {
+        pills.push(H.el('span', { className: 'meta-pill meta-pill--method', text: H.paymentMethodLabel(m) }));
+      });
+    }
+    if (isOverdue) {
+      pills.push(H.el('span', { className: 'meta-pill meta-pill--overdue', text: 'Piutang ' + ageDays + ' hari' }));
+    }
+
+    const bodyNodes = [
+      H.el('div', { className: 'tx-card-top' }, [
+        H.el('div', { className: 'tx-buyer', text: tx.buyer_name }),
+        H.el('div', {
+          className: 'tx-amount' + (tx.payment_status === 'cancelled' ? ' is-cancelled' : ''),
+          text: H.formatRupiah(tx.total_amount)
+        })
+      ]),
+      H.el('div', { className: 'tx-meta-row' }, [
+        H.el('span', { className: 'tx-meta' }, [
+          H.el('span', { className: 'worker-tag' }, [
+            H.el('span', { className: 'worker-tag-dot', style: { backgroundColor: color } }),
+            document.createTextNode(creator)
+          ]),
+          document.createTextNode('· ' + (showDate ? H.formatDateTimeWib(tx.created_at) : H.formatTimeWib(tx.created_at)))
+        ]),
+        H.el('span', { className: 'status-badge ' + st.cls, text: st.label })
+      ]),
+      H.el('div', { className: 'tx-meta-row' }, bottom)
+    ];
+    if (pills.length > 0) {
+      bodyNodes.push(H.el('div', { className: 'tx-pills-row' }, pills));
+    }
+
     return H.el(
       'button',
       {
         type: 'button',
-        className: 'tx-card',
+        className: 'tx-card' + (isOverdue ? ' tx-card--overdue' : ''),
         style: { borderLeftColor: color },
         onClick: () => openDetailModal(tx.id)
       },
-      [
-        H.el('div', { className: 'tx-card-top' }, [
-          H.el('div', { className: 'tx-buyer', text: tx.buyer_name }),
-          H.el('div', {
-            className: 'tx-amount' + (tx.payment_status === 'cancelled' ? ' is-cancelled' : ''),
-            text: H.formatRupiah(tx.total_amount)
-          })
-        ]),
-        H.el('div', { className: 'tx-meta-row' }, [
-          H.el('span', { className: 'tx-meta' }, [
-            H.el('span', { className: 'worker-tag' }, [
-              H.el('span', { className: 'worker-tag-dot', style: { backgroundColor: color } }),
-              document.createTextNode(creator)
-            ]),
-            document.createTextNode('· ' + (showDate ? H.formatDateTimeWib(tx.created_at) : H.formatTimeWib(tx.created_at)))
-          ]),
-          H.el('span', { className: 'status-badge ' + st.cls, text: st.label })
-        ]),
-        H.el('div', { className: 'tx-meta-row' }, bottom)
-      ]
+      bodyNodes
     );
   }
 
@@ -868,7 +978,7 @@
     let query = state.client
       .from('transactions')
       .select(
-        'id, transaction_number, buyer_name, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, created_at'
+        'id, transaction_number, buyer_name, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, paid_by, created_at'
       )
       .gte('created_at', bounds.start)
       .lt('created_at', bounds.end)
@@ -912,8 +1022,10 @@
         );
         return;
       }
+      const payMetaByTx = await fetchPayMetaByTx(visible);
+      if (token !== state.dashListToken) return;
       const wrap = H.el('div', { className: 'list-wrap' });
-      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, false)));
+      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, false, payMetaByTx.get(tx.id))));
       dom.dashList.replaceChildren(wrap);
 
       const showPager = state.dashPage > 0 || state.dashHasNext;
@@ -967,7 +1079,7 @@
     let query = state.client
       .from('transactions')
       .select(
-        'id, transaction_number, buyer_name, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, created_at'
+        'id, transaction_number, buyer_name, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, paid_by, created_at'
       )
       .order('created_at', { ascending: false })
       .order('id', { ascending: false });
@@ -1028,8 +1140,10 @@
         );
         return;
       }
+      const payMetaByTx = await fetchPayMetaByTx(visible);
+      if (token !== state.debtToken) return;
       const wrap = H.el('div', { className: 'list-wrap' });
-      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, true)));
+      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, true, payMetaByTx.get(tx.id))));
       dom.debtList.replaceChildren(wrap);
 
       const showPager = state.debtPage > 0 || state.debtHasNext;
@@ -1823,7 +1937,7 @@
           .order('created_at', { ascending: true }),
         state.client
           .from('transaction_payments')
-          .select('id, amount, status, received_by, received_at, note, void_reason, voided_by, voided_at')
+          .select('id, amount, status, payment_method, received_by, received_at, note, void_reason, voided_by, voided_at')
           .eq('transaction_id', txId)
           .order('received_at', { ascending: true })
       ]);
@@ -1953,8 +2067,11 @@
                       H.el('div', {
                         className: 'hint-text',
                         style: { marginTop: '2px' },
-                        text: 'Diterima ' + getUserName(p.received_by) + ' · ' + H.formatDateTimeWib(p.received_at)
+                        text: 'Diterima ' + getUserName(p.received_by) + ' · ' + H.paymentMethodLabel(p.payment_method) + ' · ' + H.formatDateTimeWib(p.received_at)
                       }),
+                      !isVoid && p.received_by && p.received_by !== tx.created_by
+                        ? H.el('span', { className: 'meta-pill meta-pill--cross', style: { marginTop: '4px', display: 'inline-flex' }, text: 'Lintas shift' })
+                        : null,
                       p.note ? H.el('div', { className: 'hint-text', text: 'Catatan: ' + p.note }) : null,
                       isVoid && p.void_reason
                         ? H.el('div', {
@@ -2713,6 +2830,7 @@
     state.payDraftSig = null;
     const rem = Number(tx.remaining_amount);
     const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const methodSel = createMethodSelector('cash', () => { alertBox.hidden = true; });
     const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Batal', onClick: () => openDetailModal(tx.id) });
     const okBtn = H.el('button', {
       type: 'button',
@@ -2720,7 +2838,8 @@
       text: 'Ya, Lunas',
       onClick: async () => {
         if (state.modalBusy) return;
-        const sig = JSON.stringify({ txId: tx.id, amount: rem, note: null });
+        const method = methodSel.getValue();
+        const sig = JSON.stringify({ txId: tx.id, amount: rem, note: null, method });
         if (state.payDraftSig !== sig || !state.payDraftKey) {
           state.payDraftSig = sig;
           state.payDraftKey = H.generateUuid();
@@ -2728,6 +2847,7 @@
         state.modalBusy = true;
         okBtn.disabled = true;
         backBtn.disabled = true;
+        methodSel.setDisabled(true);
         okBtn.textContent = 'Memproses...';
         try {
           const { error } = await state.client.rpc('record_payment', {
@@ -2735,7 +2855,7 @@
             p_transaction_id: tx.id,
             p_amount: rem,
             p_note: null,
-            p_payment_method: 'cash'
+            p_payment_method: method
           });
           if (error) {
             alertBox.textContent = H.mapRpcError(error).message;
@@ -2755,6 +2875,7 @@
           state.modalBusy = false;
           okBtn.disabled = false;
           backBtn.disabled = false;
+          methodSel.setDisabled(false);
           okBtn.textContent = 'Ya, Lunas';
         }
       }
@@ -2762,6 +2883,7 @@
 
     openModal('Konfirmasi Pelunasan', [
       alertBox,
+      H.el('div', { className: 'field' }, [H.el('label', { text: 'Metode pembayaran' }), methodSel.node]),
       H.el('div', { className: 'detail-box' }, [
         H.el('div', { className: 'detail-row' }, [H.el('span', { className: 'info-label', text: 'Nota' }), H.el('span', { className: 'detail-row-val', text: tx.transaction_number })]),
         H.el('div', { className: 'detail-row' }, [H.el('span', { className: 'info-label', text: 'Pembeli' }), H.el('span', { className: 'detail-row-val', text: tx.buyer_name })]),
@@ -2775,6 +2897,7 @@
     state.payDraftSig = null;
     const rem = Number(tx.remaining_amount);
     const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const methodSel = createMethodSelector('cash', () => { alertBox.hidden = true; });
     const amtInput = H.el('input', { id: 'admPayAmt', type: 'text', inputmode: 'numeric', className: 'input', placeholder: 'Nominal bayar' });
     const amtErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
     const noteInput = H.el('input', { id: 'admPayNote', type: 'text', className: 'input', maxlength: '200', placeholder: 'Opsional' });
@@ -2797,7 +2920,8 @@
           return;
         }
         const noteVal = noteInput.value.trim() || null;
-        const sig = JSON.stringify({ txId: tx.id, amount: parsed.value, note: noteVal });
+        const method = methodSel.getValue();
+        const sig = JSON.stringify({ txId: tx.id, amount: parsed.value, note: noteVal, method });
         if (state.payDraftSig !== sig || !state.payDraftKey) {
           state.payDraftSig = sig;
           state.payDraftKey = H.generateUuid();
@@ -2805,6 +2929,7 @@
         state.modalBusy = true;
         saveBtn.disabled = true;
         backBtn.disabled = true;
+        methodSel.setDisabled(true);
         saveBtn.textContent = 'Menyimpan...';
         try {
           const { error } = await state.client.rpc('record_payment', {
@@ -2812,7 +2937,7 @@
             p_transaction_id: tx.id,
             p_amount: parsed.value,
             p_note: noteVal,
-            p_payment_method: 'cash'
+            p_payment_method: method
           });
           if (error) {
             alertBox.textContent = H.mapRpcError(error).message;
@@ -2832,6 +2957,7 @@
           state.modalBusy = false;
           saveBtn.disabled = false;
           backBtn.disabled = false;
+          methodSel.setDisabled(false);
           saveBtn.textContent = 'Simpan Bayar';
         }
       }
@@ -2844,6 +2970,7 @@
         amtInput,
         amtErr
       ]),
+      H.el('div', { className: 'field' }, [H.el('label', { text: 'Metode pembayaran' }), methodSel.node]),
       H.el('div', { className: 'field' }, [H.el('label', { for: 'admPayNote', text: 'Catatan (opsional)' }), noteInput])
     ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, saveBtn])]);
   }
