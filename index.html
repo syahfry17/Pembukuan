@@ -66,7 +66,7 @@
       <section class="card" aria-label="Formulir masuk">
         <div id="statusBox" class="alert" role="status" aria-live="polite" hidden></div>
 
-        <form id="loginForm" novalidate>
+        <form id="loginForm" method="post" novalidate>
           <div class="field">
             <label for="email">Email</label>
             <input
@@ -121,8 +121,8 @@
             <p id="passwordError" class="field-error" role="alert" hidden></p>
           </div>
 
-          <button id="submitBtn" class="btn-primary" type="submit">
-            Masuk
+          <button id="submitBtn" class="btn-primary" type="submit" disabled>
+            Menyiapkan...
           </button>
         </form>
 
@@ -141,7 +141,7 @@
   <!-- UMD resmi @supabase/supabase-js v2 (saat final di Workers, kunci versi minor yang sudah lolos uji) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="./assets/js/config.js?v=1.1.0"></script>
-  <script src="./assets/js/auth.js?v=1.1.0"></script>
+  <script src="./assets/js/auth.js?v=1.2.1"></script>
   <script>
     window.BKAuth.initLoginPage({
       workerUrl: './worker/index.html',
