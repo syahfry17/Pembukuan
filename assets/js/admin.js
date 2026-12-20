@@ -1,0 +1,3126 @@
+(function (global) {
+  'use strict';
+
+  const H = global.BKHelpers;
+  const A = global.BKAuth;
+  const PAGE_SIZE = 20;
+  const HIDE_KEY = 'bk_hide_amounts';
+
+  // Palet warna persis sesuai validasi admin_update_profile di PostgreSQL
+  const PALETTE = [
+    { hex: '#4F46E5', label: 'Indigo' },
+    { hex: '#0D9488', label: 'Teal' },
+    { hex: '#D97706', label: 'Amber' },
+    { hex: '#0284C7', label: 'Sky' },
+    { hex: '#7C3AED', label: 'Violet' },
+    { hex: '#059669', label: 'Emerald' }
+  ];
+
+  const DEFAULT_MENU_SUGGESTIONS = [
+    'Kopi Gula Aren',
+    'Kopi Sanger',
+    'Kopi Hitam',
+    'Kopi Susu',
+    'Americano',
+    'Es Teh'
+  ];
+
+  // Filter aksi Audit hanya memakai nilai action yang terverifikasi di skema SQL
+  const AUDIT_FILTERS = [
+    { id: 'all', label: 'Semua' },
+    { id: 'correct_transaction', label: 'Koreksi' },
+    { id: 'cancel_transaction', label: 'Batal' },
+    { id: 'void_payment', label: 'Void Bayar' },
+    { id: 'update_profile', label: 'Ubah Profil' },
+    { id: 'activate_user', label: 'Aktifkan' },
+    { id: 'deactivate_user', label: 'Nonaktifkan' }
+  ];
+
+  const ACTION_LABELS = {
+    correct_transaction: 'Koreksi Transaksi',
+    cancel_transaction: 'Batal Transaksi',
+    void_payment: 'Void Pembayaran',
+    update_profile: 'Ubah Profil',
+    activate_user: 'Aktifkan Akun',
+    deactivate_user: 'Nonaktifkan Akun',
+    create_transaction: 'Catat Transaksi',
+    record_payment: 'Terima Pembayaran'
+  };
+
+  function cleanInitials(name) {
+    const cleaned = String(name || '')
+      .replace(/[^a-zA-Z0-9\s]/g, ' ')
+      .trim();
+    if (!cleaned) return 'BK';
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+
+  function startOfMonthWib(dateStr) {
+    return String(dateStr || H.todayWib()).slice(0, 7) + '-01';
+  }
+
+  function prevMonthRangeWib() {
+    const today = H.todayWib();
+    const parts = today.split('-').map(Number);
+    const startDt = new Date(Date.UTC(parts[0], parts[1] - 2, 1));
+    const endDt = new Date(Date.UTC(parts[0], parts[1] - 1, 0));
+    const fmt = (dt) =>
+      dt.getUTCFullYear() + '-' +
+      String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' +
+      String(dt.getUTCDate()).padStart(2, '0');
+    return { start: fmt(startDt), end: fmt(endDt) };
+  }
+
+  function shortDayLabel(dateStr) {
+    if (!H.isValidDateStr(dateStr)) return dateStr;
+    const p = dateStr.split('-');
+    return p[2] + '/' + p[1];
+  }
+
+  // Cegah formula injection saat CSV dibuka di Excel/Sheets
+  function csvCell(val) {
+    let s = val === null || val === undefined ? '' : String(val);
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function downloadFile(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const state = {
+    client: null,
+    user: null,
+    me: null,
+    profiles: [],
+    profilesById: new Map(),
+    menuSuggestions: new Set(DEFAULT_MENU_SUGGESTIONS),
+    section: 'dash', // 'dash' | 'debt' | 'report' | 'workers' | 'audit'
+    dashWorkerTab: 'all', // 'all' | profile.id
+    selectedDate: H.todayWib(),
+    dashSubTab: 'transactions', // 'transactions' | 'items'
+    dashStatusFilter: 'all',
+    dashSearch: '',
+    dashPage: 0,
+    dashHasNext: false,
+    debtFilter: 'all', // 'all' | 'unpaid' | 'partial'
+    debtSearch: '',
+    debtPage: 0,
+    debtHasNext: false,
+    openDebtCount: null,
+    reportStart: startOfMonthWib(H.todayWib()),
+    reportEnd: H.todayWib(),
+    auditActionFilter: 'all',
+    auditPage: 0,
+    auditHasNext: false,
+    hideAmounts: H.safeStorageGet(HIDE_KEY) === '1',
+    lastDashSummary: null,
+    dashSummaryToken: 0,
+    dashListToken: 0,
+    debtToken: 0,
+    reportToken: 0,
+    workersToken: 0,
+    auditToken: 0,
+    detailToken: 0,
+    badgeToken: 0,
+    dashSearchTimer: null,
+    debtSearchTimer: null,
+    toastTimer: null,
+    modalBusy: false,
+    exportBusy: false,
+    txDraftKey: null,
+    txDraftSig: null,
+    payDraftKey: null,
+    payDraftSig: null
+  };
+
+  let dom = {};
+
+  function showToast(msg) {
+    if (!dom.toast) return;
+    dom.toast.textContent = msg;
+    dom.toast.hidden = false;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      dom.toast.hidden = true;
+    }, 2800);
+  }
+
+  function displayMoney(val) {
+    return state.hideAmounts ? 'Rp ••••••' : H.formatRupiah(val);
+  }
+
+  function getUserName(id) {
+    if (!id) return '-';
+    const p = state.profilesById.get(id);
+    return p ? p.full_name : 'Pengguna';
+  }
+
+  function getUserColor(id) {
+    const p = state.profilesById.get(id);
+    return A.safeBadgeColor(p ? p.badge_color : '#4F46E5');
+  }
+
+  function updateHeaderIdentity() {
+    const color = A.safeBadgeColor(state.me.badge_color);
+    dom.userAvatar.style.backgroundColor = color;
+    dom.userAvatar.textContent = cleanInitials(state.me.full_name);
+    dom.userName.textContent = state.me.full_name;
+  }
+
+  function updateDatalist() {
+    if (!dom.menuDatalist) return;
+    dom.menuDatalist.replaceChildren();
+    Array.from(state.menuSuggestions)
+      .sort((a, b) => a.localeCompare(b, 'id'))
+      .forEach((name) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        dom.menuDatalist.appendChild(opt);
+      });
+  }
+
+  async function loadProfiles() {
+    const { data, error } = await state.client
+      .from('profiles')
+      .select('id, full_name, role, badge_color, is_active, created_at, updated_at')
+      .order('role', { ascending: false })
+      .order('full_name', { ascending: true });
+
+    if (error) throw error;
+
+    state.profiles = Array.isArray(data) ? data : [];
+    state.profilesById = new Map();
+    state.profiles.forEach((p) => {
+      state.profilesById.set(p.id, p);
+      if (p.id === state.me.id) {
+        state.me = p;
+      }
+    });
+    updateHeaderIdentity();
+    renderDashTabs();
+  }
+
+  async function loadOpenDebtBadge() {
+    const token = ++state.badgeToken;
+    try {
+      const { count, error } = await state.client
+        .from('transactions')
+        .select('id', { count: 'exact', head: true })
+        .in('payment_status', ['unpaid', 'partial']);
+      if (token !== state.badgeToken || error) return;
+      state.openDebtCount = typeof count === 'number' ? count : 0;
+      dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+    } catch (_err) {
+      // Badge opsional
+    }
+  }
+
+  function switchSection(sec) {
+    state.section = sec;
+    dom.secDash.hidden = sec !== 'dash';
+    dom.secDebt.hidden = sec !== 'debt';
+    dom.secReport.hidden = sec !== 'report';
+    dom.secWorkers.hidden = sec !== 'workers';
+    dom.secAudit.hidden = sec !== 'audit';
+
+    dom.navDash.classList.toggle('is-active', sec === 'dash');
+    dom.navDebt.classList.toggle('is-active', sec === 'debt');
+    dom.navReport.classList.toggle('is-active', sec === 'report');
+    dom.navWorkers.classList.toggle('is-active', sec === 'workers');
+    dom.navAudit.classList.toggle('is-active', sec === 'audit');
+
+    global.scrollTo({ top: 0, behavior: 'auto' });
+    refreshCurrentSection();
+  }
+
+  function refreshCurrentSection() {
+    loadOpenDebtBadge();
+    if (state.section === 'dash') {
+      syncDashControls();
+      loadDashSummary();
+      loadDashList();
+    } else if (state.section === 'debt') {
+      renderDebtChips();
+      loadDebtSection();
+    } else if (state.section === 'report') {
+      dom.repStartInput.value = state.reportStart;
+      dom.repEndInput.value = state.reportEnd;
+      loadPeriodReport();
+    } else if (state.section === 'workers') {
+      loadWorkersSection();
+    } else if (state.section === 'audit') {
+      renderAuditChips();
+      loadAuditSection();
+    }
+  }
+
+  // =========================================================================
+  // 1. DASHBOARD & TRANSAKSI HARIAN
+  // =========================================================================
+  function renderDashTabs() {
+    dom.dashTabs.replaceChildren();
+    const makeTab = (id, label, dotColor) => {
+      const btn = H.el('button', {
+        type: 'button',
+        className: 'worker-tab' + (state.dashWorkerTab === id ? ' is-active' : ''),
+        'aria-pressed': String(state.dashWorkerTab === id),
+        onClick: () => {
+          if (state.dashWorkerTab === id) return;
+          state.dashWorkerTab = id;
+          state.dashPage = 0;
+          if (id === 'all' && state.dashSubTab === 'items') {
+            state.dashSubTab = 'transactions';
+          }
+          renderDashTabs();
+          syncDashControls();
+          loadDashSummary();
+          loadDashList();
+        }
+      });
+      if (dotColor) {
+        btn.appendChild(H.el('span', { className: 'tab-dot', style: { backgroundColor: dotColor } }));
+      }
+      btn.appendChild(document.createTextNode(label));
+      return btn;
+    };
+
+    dom.dashTabs.appendChild(makeTab('all', 'Semua Toko', null));
+    state.profiles
+      .filter((p) => p.is_active === true)
+      .forEach((p) => {
+        const lbl = p.id === state.me.id ? p.full_name + ' (Saya)' : p.full_name;
+        dom.dashTabs.appendChild(makeTab(p.id, lbl, A.safeBadgeColor(p.badge_color)));
+      });
+  }
+
+  function syncDashControls() {
+    dom.dashDateInput.value = state.selectedDate;
+    dom.dashDateInput.max = H.todayWib();
+    dom.dashNextDate.disabled = state.selectedDate >= H.todayWib();
+
+    const isAll = state.dashWorkerTab === 'all';
+    dom.dashSubtabTx.classList.toggle('is-active', state.dashSubTab === 'transactions');
+    dom.dashSubtabTx.setAttribute('aria-selected', String(state.dashSubTab === 'transactions'));
+    dom.dashSubtabItems.classList.toggle('is-active', state.dashSubTab === 'items');
+    dom.dashSubtabItems.setAttribute('aria-selected', String(state.dashSubTab === 'items'));
+
+    const showToolbar = state.dashSubTab === 'transactions';
+    dom.dashToolbar.hidden = !showToolbar;
+    if (showToolbar) renderDashChips();
+
+    if (!isAll) {
+      const p = state.profilesById.get(state.dashWorkerTab);
+      if (p) {
+        dom.dashBanner.hidden = false;
+        dom.dashBanner.replaceChildren(
+          H.el('span', {
+            className: 'view-banner-dot',
+            style: { backgroundColor: A.safeBadgeColor(p.badge_color) }
+          }),
+          document.createTextNode('Menampilkan catatan milik ' + p.full_name + '.')
+        );
+      } else {
+        dom.dashBanner.hidden = true;
+      }
+    } else {
+      dom.dashBanner.hidden = true;
+    }
+
+    dom.dashChartCard.hidden = !isAll;
+  }
+
+  function renderDashChips() {
+    dom.dashFilterChips.replaceChildren();
+    [
+      { id: 'all', label: 'Semua' },
+      { id: 'unpaid', label: 'Belum Lunas' },
+      { id: 'partial', label: 'Cicilan' },
+      { id: 'paid', label: 'Lunas' },
+      { id: 'cancelled', label: 'Batal' }
+    ].forEach((opt) => {
+      dom.dashFilterChips.appendChild(
+        H.el('button', {
+          type: 'button',
+          className: 'chip' + (state.dashStatusFilter === opt.id ? ' is-active' : ''),
+          text: opt.label,
+          'aria-pressed': String(state.dashStatusFilter === opt.id),
+          onClick: () => {
+            state.dashStatusFilter = opt.id;
+            state.dashPage = 0;
+            renderDashChips();
+            loadDashList();
+          }
+        })
+      );
+    });
+  }
+
+  function makeEyeButton(onToggle) {
+    return H.el('button', {
+      type: 'button',
+      className: 'sc-eye-btn',
+      'aria-label': state.hideAmounts ? 'Tampilkan nominal' : 'Sembunyikan nominal',
+      'aria-pressed': String(state.hideAmounts),
+      text: state.hideAmounts ? 'Lihat' : 'Tutup',
+      style: { fontSize: '11.5px', fontWeight: '700', width: 'auto', padding: '0 10px' },
+      onClick: () => {
+        state.hideAmounts = !state.hideAmounts;
+        H.safeStorageSet(HIDE_KEY, state.hideAmounts ? '1' : '0');
+        onToggle();
+      }
+    });
+  }
+
+  function renderAdminSummaryCard(data) {
+    state.lastDashSummary = { mode: 'admin', data };
+    dom.dashSummaryCard.className = 'summary-card';
+
+    const cancelledNote =
+      Number(data.cancelled_count_today || 0) > 0
+        ? ' · ' + data.cancelled_count_today + ' dibatalkan'
+        : '';
+
+    const nodes = [
+      H.el('div', { className: 'sc-top' }, [
+        H.el('span', {
+          className: 'sc-label',
+          text: 'TOTAL TOKO · ' + H.formatDateLabelWib(data.date)
+        }),
+        makeEyeButton(() => renderAdminSummaryCard(data))
+      ]),
+      H.el('div', { className: 'sc-amount', text: displayMoney(data.sales_today) }),
+      H.el('div', {
+        className: 'sc-sub',
+        text: Number(data.tx_count_today || 0) + ' transaksi aktif' + cancelledNote + ' (WIB)'
+      }),
+      H.el('div', { className: 'sc-stats' }, [
+        H.el('div', { className: 'sc-stat' }, [
+          H.el('span', { className: 'sc-stat-label', text: 'Uang Diterima Hari Ini' }),
+          H.el('span', { className: 'sc-stat-val', text: displayMoney(data.cash_received_today) })
+        ]),
+        H.el('div', { className: 'sc-stat-sep', 'aria-hidden': 'true' }),
+        H.el('div', { className: 'sc-stat' }, [
+          H.el('span', { className: 'sc-stat-label', text: 'Piutang Nota Hari Ini' }),
+          H.el('span', { className: 'sc-stat-val', text: displayMoney(data.receivable_today) })
+        ])
+      ])
+    ];
+
+    const unpaidAll = Number(data.unpaid_count_all_time || 0);
+    nodes.push(
+      H.el('div', { className: 'sc-footer-link' }, [
+        H.el('span', {
+          text:
+            unpaidAll > 0
+              ? 'Piutang aktif semua hari: ' + displayMoney(data.receivable_all_time) + ' (' + unpaidAll + ' nota)'
+              : 'Tidak ada piutang aktif saat ini.'
+        }),
+        unpaidAll > 0
+          ? H.el('button', {
+              type: 'button',
+              className: 'sc-link-btn',
+              text: 'Lihat',
+              onClick: () => switchSection('debt')
+            })
+          : null
+      ])
+    );
+
+    dom.dashSummaryCard.replaceChildren(...nodes);
+    render7DayChart(Array.isArray(data.last_7_days) ? data.last_7_days : [], data.date);
+  }
+
+  function renderWorkerTabSummaryCard(data) {
+    state.lastDashSummary = { mode: 'worker', data };
+    const theme = H.cardThemeClass(A.safeBadgeColor(data.badge_color));
+    dom.dashSummaryCard.className = 'summary-card' + (theme ? ' ' + theme : '');
+
+    const nodes = [
+      H.el('div', { className: 'sc-top' }, [
+        H.el('span', {
+          className: 'sc-label',
+          text: String(data.worker_name).toUpperCase() + ' · ' + H.formatDateLabelWib(data.date)
+        }),
+        makeEyeButton(() => renderWorkerTabSummaryCard(data))
+      ]),
+      H.el('div', { className: 'sc-amount', text: displayMoney(data.sales_total) }),
+      H.el('div', {
+        className: 'sc-sub',
+        text: Number(data.tx_count || 0) + ' transaksi aktif dicatat (tidak termasuk batal)'
+      }),
+      H.el('div', { className: 'sc-stats' }, [
+        H.el('div', { className: 'sc-stat' }, [
+          H.el('span', { className: 'sc-stat-label', text: 'Uang Diterima (Setoran)' }),
+          H.el('span', { className: 'sc-stat-val', text: displayMoney(data.cash_received_total) })
+        ]),
+        H.el('div', { className: 'sc-stat-sep', 'aria-hidden': 'true' }),
+        H.el('div', { className: 'sc-stat' }, [
+          H.el('span', { className: 'sc-stat-label', text: 'Piutang Hari Ini' }),
+          H.el('span', { className: 'sc-stat-val', text: displayMoney(data.receivable_day) })
+        ])
+      ])
+    ];
+
+    if (Number(data.cash_from_other_notes || 0) > 0 && Array.isArray(data.cross_worker_breakdown)) {
+      const parts = data.cross_worker_breakdown.map(
+        (b) => b.creator_name + ': ' + displayMoney(b.amount)
+      );
+      nodes.push(
+        H.el('div', {
+          className: 'sc-cross-note',
+          text: 'Termasuk terima bayar catatan rekan (' + parts.join(', ') + ').'
+        })
+      );
+    }
+
+    dom.dashSummaryCard.replaceChildren(...nodes);
+  }
+
+  function render7DayChart(days, endDate) {
+    dom.dashChartCard.replaceChildren();
+    if (!Array.isArray(days) || days.length === 0) {
+      dom.dashChartCard.appendChild(
+        H.el('div', { className: 'chart-title', text: 'Grafik 7 Hari Terakhir' })
+      );
+      dom.dashChartCard.appendChild(
+        H.el('p', { className: 'chart-sub', text: 'Belum ada data grafik.' })
+      );
+      return;
+    }
+
+    const maxVal = days.reduce(
+      (acc, d) => Math.max(acc, Number(d.sales_total || 0), Number(d.cash_received || 0)),
+      0
+    );
+
+    const startLabel = shortDayLabel(days[0].date);
+    const endLabel = shortDayLabel(endDate || days[days.length - 1].date);
+
+    dom.dashChartCard.appendChild(
+      H.el('div', { className: 'chart-head' }, [
+        H.el('div', {}, [
+          H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir (Rp)' }),
+          H.el('div', { className: 'chart-sub', text: startLabel + ' – ' + endLabel + ' · Zona WIB' })
+        ])
+      ])
+    );
+
+    dom.dashChartCard.appendChild(
+      H.el('div', { className: 'chart-legend' }, [
+        H.el('span', { className: 'legend-item' }, [
+          H.el('span', { className: 'legend-swatch sales', 'aria-hidden': 'true' }),
+          document.createTextNode('Penjualan')
+        ]),
+        H.el('span', { className: 'legend-item' }, [
+          H.el('span', { className: 'legend-swatch cash', 'aria-hidden': 'true' }),
+          document.createTextNode('Uang Diterima')
+        ])
+      ])
+    );
+
+    if (maxVal === 0) {
+      dom.dashChartCard.appendChild(
+        H.el('p', {
+          className: 'hint-text',
+          text: 'Belum ada penjualan maupun pembayaran pada rentang 7 hari ini.'
+        })
+      );
+      return;
+    }
+
+    const chartEl = H.el('div', { className: 'bar-chart', role: 'img', 'aria-label': 'Grafik batang penjualan dan uang diterima 7 hari terakhir' });
+    days.forEach((d) => {
+      const sVal = Number(d.sales_total || 0);
+      const cVal = Number(d.cash_received || 0);
+      const sPct = sVal > 0 ? Math.max(4, Math.round((sVal / maxVal) * 100)) : 2;
+      const cPct = cVal > 0 ? Math.max(4, Math.round((cVal / maxVal) * 100)) : 2;
+
+      chartEl.appendChild(
+        H.el('div', {
+          className: 'bar-group',
+          title:
+            H.formatDateLabelWib(d.date) +
+            ' — Penjualan: ' + H.formatRupiah(sVal) +
+            ', Uang Diterima: ' + H.formatRupiah(cVal)
+        }, [
+          H.el('div', { className: 'bar-pair' }, [
+            H.el('div', {
+              className: 'bar-col sales',
+              style: { height: sPct + '%', opacity: sVal > 0 ? '1' : '0.2' }
+            }),
+            H.el('div', {
+              className: 'bar-col cash',
+              style: { height: cPct + '%', opacity: cVal > 0 ? '1' : '0.2' }
+            })
+          ]),
+          H.el('span', { className: 'bar-label', text: shortDayLabel(d.date) })
+        ])
+      );
+    });
+    dom.dashChartCard.appendChild(chartEl);
+
+    const tbody = H.el('tbody');
+    days.slice().reverse().forEach((d) => {
+      tbody.appendChild(
+        H.el('tr', {}, [
+          H.el('td', { text: H.formatDateLabelWib(d.date) }),
+          H.el('td', { className: 'num', text: H.formatRupiah(d.sales_total || 0) }),
+          H.el('td', { className: 'num', text: H.formatRupiah(d.cash_received || 0) })
+        ])
+      );
+    });
+
+    dom.dashChartCard.appendChild(
+      H.el('details', { className: 'chart-details' }, [
+        H.el('summary', { text: 'Lihat rincian angka 7 hari' }),
+        H.el('div', { className: 'data-table-wrap' }, [
+          H.el('table', { className: 'data-table' }, [
+            H.el('thead', {}, [
+              H.el('tr', {}, [
+                H.el('th', { text: 'Tanggal' }),
+                H.el('th', { className: 'num', text: 'Penjualan' }),
+                H.el('th', { className: 'num', text: 'Uang Masuk' })
+              ])
+            ]),
+            tbody
+          ])
+        ])
+      ])
+    );
+  }
+
+  function renderSummaryLoading(cardEl, label, themeClass) {
+    cardEl.className = 'summary-card' + (themeClass ? ' ' + themeClass : '');
+    cardEl.replaceChildren(
+      H.el('div', { className: 'sc-top' }, [H.el('span', { className: 'sc-label', text: label })]),
+      H.el('div', { className: 'sc-amount', text: 'Memuat...' }),
+      H.el('div', { className: 'sc-sub', text: 'Mengambil angka dari server Supabase' })
+    );
+  }
+
+  function renderSummaryError(cardEl, label, message, themeClass, retryFn) {
+    cardEl.className = 'summary-card' + (themeClass ? ' ' + themeClass : '');
+    cardEl.replaceChildren(
+      H.el('div', { className: 'sc-top' }, [H.el('span', { className: 'sc-label', text: label })]),
+      H.el('div', { className: 'sc-error-row' }, [
+        H.el('div', { className: 'sc-sub', style: { marginBottom: '0' }, text: message }),
+        H.el('button', { type: 'button', className: 'sc-retry-btn', text: 'Coba lagi', onClick: retryFn })
+      ])
+    );
+  }
+
+  async function loadDashSummary() {
+    const token = ++state.dashSummaryToken;
+    const isAll = state.dashWorkerTab === 'all';
+
+    if (isAll) {
+      renderSummaryLoading(dom.dashSummaryCard, 'TOTAL TOKO', '');
+      dom.dashChartCard.replaceChildren(
+        H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
+        H.el('p', { className: 'chart-sub', text: 'Memuat grafik...' })
+      );
+      try {
+        const { data, error } = await state.client.rpc('get_admin_dashboard_summary', {
+          p_date: state.selectedDate
+        });
+        if (token !== state.dashSummaryToken) return;
+        if (error) {
+          const mapped = H.mapRpcError(error);
+          if (mapped.isAuth) {
+            global.location.replace('../index.html?reason=inactive');
+            return;
+          }
+          renderSummaryError(dom.dashSummaryCard, 'TOTAL TOKO', mapped.message, '', loadDashSummary);
+          dom.dashChartCard.replaceChildren(
+            H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
+            H.el('p', { className: 'chart-sub', text: 'Gagal memuat grafik.' })
+          );
+          return;
+        }
+        state.openDebtCount = Number(data.unpaid_count_all_time || 0);
+        dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+        renderAdminSummaryCard(data);
+      } catch (_err) {
+        if (token !== state.dashSummaryToken) return;
+        renderSummaryError(
+          dom.dashSummaryCard,
+          'TOTAL TOKO',
+          'Koneksi terputus saat memuat ringkasan.',
+          '',
+          loadDashSummary
+        );
+      }
+      return;
+    }
+
+    const target = state.profilesById.get(state.dashWorkerTab);
+    if (!target) return;
+    const theme = H.cardThemeClass(A.safeBadgeColor(target.badge_color));
+    renderSummaryLoading(dom.dashSummaryCard, target.full_name.toUpperCase(), theme);
+    try {
+      const { data, error } = await state.client.rpc('get_worker_day_summary', {
+        p_date: state.selectedDate,
+        p_worker_id: target.id
+      });
+      if (token !== state.dashSummaryToken) return;
+      if (error) {
+        const mapped = H.mapRpcError(error);
+        if (mapped.isAuth) {
+          global.location.replace('../index.html?reason=inactive');
+          return;
+        }
+        renderSummaryError(dom.dashSummaryCard, target.full_name.toUpperCase(), mapped.message, theme, loadDashSummary);
+        return;
+      }
+      renderWorkerTabSummaryCard(data);
+    } catch (_err) {
+      if (token !== state.dashSummaryToken) return;
+      renderSummaryError(
+        dom.dashSummaryCard,
+        target.full_name.toUpperCase(),
+        'Koneksi terputus saat memuat ringkasan pekerja.',
+        theme,
+        loadDashSummary
+      );
+    }
+  }
+
+  function renderEmptyOrError(container, pagerEl, title, desc, retryFn, extraNode) {
+    const children = [
+      H.el('div', { className: 'card-title', text: title }),
+      H.el('p', { className: 'card-desc', text: desc })
+    ];
+    if (retryFn) {
+      children.push(
+        H.el('button', { type: 'button', className: 'btn-secondary btn-compact', text: 'Coba lagi', onClick: retryFn })
+      );
+    }
+    if (extraNode) children.push(extraNode);
+    container.replaceChildren(H.el('div', { className: 'card state-card' }, children));
+    if (pagerEl) pagerEl.hidden = true;
+  }
+
+  function buildTxCard(tx, showDate) {
+    const color = getUserColor(tx.created_by);
+    const creator = getUserName(tx.created_by);
+    const st = H.statusInfo(tx.payment_status);
+
+    const bottom = [H.el('span', { className: 'tx-meta', text: tx.transaction_number })];
+    if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
+      bottom.push(
+        H.el('span', { className: 'tx-remaining', text: 'Sisa ' + H.formatRupiah(tx.remaining_amount) })
+      );
+    }
+
+    return H.el(
+      'button',
+      {
+        type: 'button',
+        className: 'tx-card',
+        style: { borderLeftColor: color },
+        onClick: () => openDetailModal(tx.id)
+      },
+      [
+        H.el('div', { className: 'tx-card-top' }, [
+          H.el('div', { className: 'tx-buyer', text: tx.buyer_name }),
+          H.el('div', {
+            className: 'tx-amount' + (tx.payment_status === 'cancelled' ? ' is-cancelled' : ''),
+            text: H.formatRupiah(tx.total_amount)
+          })
+        ]),
+        H.el('div', { className: 'tx-meta-row' }, [
+          H.el('span', { className: 'tx-meta' }, [
+            H.el('span', { className: 'worker-tag' }, [
+              H.el('span', { className: 'worker-tag-dot', style: { backgroundColor: color } }),
+              document.createTextNode(creator)
+            ]),
+            document.createTextNode('· ' + (showDate ? H.formatDateTimeWib(tx.created_at) : H.formatTimeWib(tx.created_at)))
+          ]),
+          H.el('span', { className: 'status-badge ' + st.cls, text: st.label })
+        ]),
+        H.el('div', { className: 'tx-meta-row' }, bottom)
+      ]
+    );
+  }
+
+  async function loadDashList() {
+    const token = ++state.dashListToken;
+
+    if (state.dashSubTab === 'items') {
+      if (state.dashWorkerTab === 'all') {
+        const jumpGrid = H.el('div', { className: 'worker-jump-grid' });
+        state.profiles
+          .filter((p) => p.is_active === true)
+          .forEach((p) => {
+            jumpGrid.appendChild(
+              H.el('button', {
+                type: 'button',
+                className: 'worker-tab',
+                onClick: () => {
+                  state.dashWorkerTab = p.id;
+                  state.dashSubTab = 'items';
+                  renderDashTabs();
+                  syncDashControls();
+                  loadDashSummary();
+                  loadDashList();
+                }
+              }, [
+                H.el('span', { className: 'tab-dot', style: { backgroundColor: A.safeBadgeColor(p.badge_color) } }),
+                document.createTextNode(p.full_name)
+              ])
+            );
+          });
+        renderEmptyOrError(
+          dom.dashList,
+          dom.dashPager,
+          'Pilih pekerja untuk rekap item',
+          'Rekap item harian dihitung langsung per pekerja oleh database. Ketuk nama pekerja di bawah:',
+          null,
+          jumpGrid
+        );
+        return;
+      }
+
+      renderEmptyOrError(dom.dashList, dom.dashPager, 'Memuat rekap terjual...', 'Menghitung item harian di database.');
+      const target = state.profilesById.get(state.dashWorkerTab);
+      if (!target) return;
+      try {
+        const { data, error } = await state.client.rpc('get_worker_items_summary', {
+          p_date: state.selectedDate,
+          p_worker_id: target.id
+        });
+        if (token !== state.dashListToken) return;
+        if (error) {
+          const mapped = H.mapRpcError(error);
+          if (mapped.isAuth) {
+            global.location.replace('../index.html?reason=inactive');
+            return;
+          }
+          renderEmptyOrError(dom.dashList, dom.dashPager, 'Gagal memuat rekap item', mapped.message, loadDashList);
+          return;
+        }
+        const rows = Array.isArray(data) ? data : [];
+        if (rows.length === 0) {
+          renderEmptyOrError(
+            dom.dashList,
+            dom.dashPager,
+            'Belum ada item terjual',
+            'Tidak ada produk aktif dari ' + target.full_name + ' pada ' + H.formatDateLabelWib(state.selectedDate) + '.'
+          );
+          return;
+        }
+        let totalQty = 0;
+        let totalVal = 0;
+        const box = H.el('div', { className: 'item-summary-list' });
+        rows.forEach((it) => {
+          totalQty += Number(it.total_qty || 0);
+          totalVal += Number(it.total_subtotal || 0);
+          if (it.product_name) state.menuSuggestions.add(it.product_name);
+          box.appendChild(
+            H.el('div', { className: 'item-summary-row' }, [
+              H.el('div', {}, [
+                H.el('div', { className: 'item-summary-name', text: it.product_name }),
+                H.el('div', { className: 'item-summary-qty', text: it.total_qty + ' terjual' })
+              ]),
+              H.el('div', { className: 'item-summary-sub', text: H.formatRupiah(it.total_subtotal) })
+            ])
+          );
+        });
+        updateDatalist();
+        dom.dashList.replaceChildren(
+          H.el('div', { className: 'card', style: { marginTop: '12px', padding: '14px 16px' } }, [
+            H.el('div', { className: 'detail-row' }, [
+              H.el('span', { className: 'info-label', text: 'Total item terjual (' + target.full_name + ')' }),
+              H.el('span', { className: 'detail-row-val', text: totalQty + ' pcs · ' + H.formatRupiah(totalVal) })
+            ])
+          ]),
+          box
+        );
+        dom.dashPager.hidden = true;
+      } catch (_err) {
+        if (token !== state.dashListToken) return;
+        renderEmptyOrError(dom.dashList, dom.dashPager, 'Gagal memuat rekap item', 'Koneksi terputus.', loadDashList);
+      }
+      return;
+    }
+
+    // Sub-tab Transaksi
+    renderEmptyOrError(dom.dashList, dom.dashPager, 'Memuat transaksi...', 'Mengambil data terbaru dari database.');
+    const from = state.dashPage * PAGE_SIZE;
+    const to = from + PAGE_SIZE;
+    const bounds = H.wibDayBounds(state.selectedDate);
+
+    let query = state.client
+      .from('transactions')
+      .select(
+        'id, transaction_number, buyer_name, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, created_at'
+      )
+      .gte('created_at', bounds.start)
+      .lt('created_at', bounds.end)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
+
+    if (state.dashWorkerTab !== 'all') {
+      query = query.eq('created_by', state.dashWorkerTab);
+    }
+    if (state.dashStatusFilter !== 'all') {
+      query = query.eq('payment_status', state.dashStatusFilter);
+    }
+    const term = H.sanitizeSearchTerm(state.dashSearch);
+    if (term) {
+      query = query.or('buyer_name.ilike."%' + term + '%",transaction_number.ilike."%' + term + '%"');
+    }
+
+    try {
+      const { data, error } = await query.range(from, to);
+      if (token !== state.dashListToken) return;
+      if (error) {
+        const mapped = H.mapRpcError(error);
+        if (mapped.isAuth) {
+          global.location.replace('../index.html?reason=inactive');
+          return;
+        }
+        renderEmptyOrError(dom.dashList, dom.dashPager, 'Gagal memuat transaksi', mapped.message, loadDashList);
+        return;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      state.dashHasNext = rows.length > PAGE_SIZE;
+      const visible = state.dashHasNext ? rows.slice(0, PAGE_SIZE) : rows;
+      if (visible.length === 0) {
+        renderEmptyOrError(
+          dom.dashList,
+          dom.dashPager,
+          'Belum ada transaksi',
+          term
+            ? 'Tidak ada hasil untuk "' + term + '".'
+            : 'Tidak ada transaksi pada tanggal ' + H.formatDateLabelWib(state.selectedDate) + '.'
+        );
+        return;
+      }
+      const wrap = H.el('div', { className: 'list-wrap' });
+      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, false)));
+      dom.dashList.replaceChildren(wrap);
+
+      const showPager = state.dashPage > 0 || state.dashHasNext;
+      dom.dashPager.hidden = !showPager;
+      if (showPager) {
+        dom.dashPagerInfo.textContent = 'Halaman ' + (state.dashPage + 1);
+        dom.dashPrevPage.disabled = state.dashPage === 0;
+        dom.dashNextPage.disabled = !state.dashHasNext;
+      }
+    } catch (_err) {
+      if (token !== state.dashListToken) return;
+      renderEmptyOrError(dom.dashList, dom.dashPager, 'Gagal memuat transaksi', 'Koneksi terputus.', loadDashList);
+    }
+  }
+
+  // =========================================================================
+  // 2. PIUTANG (SEMUA TANGGAL & PEKERJA)
+  // =========================================================================
+  function renderDebtChips() {
+    dom.debtFilterChips.replaceChildren();
+    [
+      { id: 'all', label: 'Semua Aktif' },
+      { id: 'unpaid', label: 'Belum Lunas' },
+      { id: 'partial', label: 'Cicilan' }
+    ].forEach((opt) => {
+      dom.debtFilterChips.appendChild(
+        H.el('button', {
+          type: 'button',
+          className: 'chip' + (state.debtFilter === opt.id ? ' is-active' : ''),
+          text: opt.label,
+          'aria-pressed': String(state.debtFilter === opt.id),
+          onClick: () => {
+            state.debtFilter = opt.id;
+            state.debtPage = 0;
+            renderDebtChips();
+            loadDebtSection();
+          }
+        })
+      );
+    });
+  }
+
+  async function loadDebtSection() {
+    const token = ++state.debtToken;
+    renderSummaryLoading(dom.debtSummaryCard, 'SEMUA TAGIHAN BELUM LUNAS', 'theme-debt');
+    renderEmptyOrError(dom.debtList, dom.debtPager, 'Memuat daftar piutang...', 'Mengambil data lintas shift.');
+
+    const from = state.debtPage * PAGE_SIZE;
+    const to = from + PAGE_SIZE;
+
+    let query = state.client
+      .from('transactions')
+      .select(
+        'id, transaction_number, buyer_name, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, created_at'
+      )
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
+
+    if (state.debtFilter === 'unpaid') {
+      query = query.eq('payment_status', 'unpaid');
+    } else if (state.debtFilter === 'partial') {
+      query = query.eq('payment_status', 'partial');
+    } else {
+      query = query.in('payment_status', ['unpaid', 'partial']);
+    }
+    const term = H.sanitizeSearchTerm(state.debtSearch);
+    if (term) {
+      query = query.or('buyer_name.ilike."%' + term + '%",transaction_number.ilike."%' + term + '%"');
+    }
+
+    try {
+      const [sumRes, listRes] = await Promise.all([
+        state.client.rpc('get_admin_dashboard_summary', { p_date: H.todayWib() }),
+        query.range(from, to)
+      ]);
+      if (token !== state.debtToken) return;
+
+      if (sumRes.error) {
+        renderSummaryError(dom.debtSummaryCard, 'SEMUA TAGIHAN BELUM LUNAS', 'Gagal memuat total piutang.', 'theme-debt', loadDebtSection);
+      } else {
+        const s = sumRes.data || {};
+        state.openDebtCount = Number(s.unpaid_count_all_time || 0);
+        dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+        dom.debtSummaryCard.className = 'summary-card theme-debt';
+        dom.debtSummaryCard.replaceChildren(
+          H.el('div', { className: 'sc-top' }, [
+            H.el('span', { className: 'sc-label', text: 'TOTAL PIUTANG AKTIF' })
+          ]),
+          H.el('div', { className: 'sc-amount', text: displayMoney(s.receivable_all_time || 0) }),
+          H.el('div', {
+            className: 'sc-sub',
+            style: { marginBottom: '0' },
+            text: state.openDebtCount + ' nota belum lunas / cicilan dari semua pekerja & tanggal.'
+          })
+        );
+      }
+
+      if (listRes.error) {
+        const mapped = H.mapRpcError(listRes.error);
+        renderEmptyOrError(dom.debtList, dom.debtPager, 'Gagal memuat piutang', mapped.message, loadDebtSection);
+        return;
+      }
+      const rows = Array.isArray(listRes.data) ? listRes.data : [];
+      state.debtHasNext = rows.length > PAGE_SIZE;
+      const visible = state.debtHasNext ? rows.slice(0, PAGE_SIZE) : rows;
+      if (visible.length === 0) {
+        renderEmptyOrError(
+          dom.debtList,
+          dom.debtPager,
+          'Tidak ada piutang',
+          term ? 'Tidak ada nota piutang cocok dengan "' + term + '".' : 'Seluruh transaksi pada filter ini sudah beres.'
+        );
+        return;
+      }
+      const wrap = H.el('div', { className: 'list-wrap' });
+      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, true)));
+      dom.debtList.replaceChildren(wrap);
+
+      const showPager = state.debtPage > 0 || state.debtHasNext;
+      dom.debtPager.hidden = !showPager;
+      if (showPager) {
+        dom.debtPagerInfo.textContent = 'Halaman ' + (state.debtPage + 1);
+        dom.debtPrevPage.disabled = state.debtPage === 0;
+        dom.debtNextPage.disabled = !state.debtHasNext;
+      }
+    } catch (_err) {
+      if (token !== state.debtToken) return;
+      renderSummaryError(dom.debtSummaryCard, 'SEMUA TAGIHAN BELUM LUNAS', 'Koneksi terputus.', 'theme-debt', loadDebtSection);
+      renderEmptyOrError(dom.debtList, dom.debtPager, 'Gagal memuat piutang', 'Periksa koneksi internet.', loadDebtSection);
+    }
+  }
+
+  // =========================================================================
+  // 3. LAPORAN PERIODE & EKSPOR BACKUP AMAN
+  // =========================================================================
+  async function loadPeriodReport() {
+    const token = ++state.reportToken;
+    const start = state.reportStart;
+    const end = state.reportEnd;
+    if (!H.isValidDateStr(start) || !H.isValidDateStr(end) || end < start) {
+      renderSummaryError(
+        dom.repSummaryCard,
+        'LAPORAN PERIODE',
+        'Tanggal akhir tidak boleh lebih awal dari tanggal mulai.',
+        '',
+        null
+      );
+      dom.repDailyCard.replaceChildren();
+      return;
+    }
+
+    renderSummaryLoading(dom.repSummaryCard, 'LAPORAN PERIODE', '');
+    dom.repDailyCard.replaceChildren(
+      H.el('p', { className: 'hint-text', style: { marginTop: '0' }, text: 'Menghitung laporan harian...' })
+    );
+
+    try {
+      const { data, error } = await state.client.rpc('get_admin_period_report', {
+        p_start_date: start,
+        p_end_date: end
+      });
+      if (token !== state.reportToken) return;
+      if (error) {
+        const mapped = H.mapRpcError(error);
+        if (mapped.isAuth) {
+          global.location.replace('../index.html?reason=inactive');
+          return;
+        }
+        renderSummaryError(dom.repSummaryCard, 'LAPORAN PERIODE', mapped.message, '', loadPeriodReport);
+        dom.repDailyCard.replaceChildren();
+        return;
+      }
+
+      const cancelledText =
+        Number(data.cancelled_count || 0) > 0
+          ? ' · ' + data.cancelled_count + ' dibatalkan'
+          : '';
+
+      dom.repSummaryCard.className = 'summary-card';
+      dom.repSummaryCard.replaceChildren(
+        H.el('div', { className: 'sc-top' }, [
+          H.el('span', {
+            className: 'sc-label',
+            text: shortDayLabel(data.start_date) + ' – ' + shortDayLabel(data.end_date) + ' (' + data.end_date.slice(0, 4) + ')'
+          })
+        ]),
+        H.el('div', { className: 'sc-amount', text: displayMoney(data.sales_total || 0) }),
+        H.el('div', {
+          className: 'sc-sub',
+          text: Number(data.tx_count || 0) + ' transaksi aktif' + cancelledText
+        }),
+        H.el('div', { className: 'sc-stats' }, [
+          H.el('div', { className: 'sc-stat' }, [
+            H.el('span', { className: 'sc-stat-label', text: 'Total Uang Diterima' }),
+            H.el('span', { className: 'sc-stat-val', text: displayMoney(data.cash_received || 0) })
+          ]),
+          H.el('div', { className: 'sc-stat-sep', 'aria-hidden': 'true' }),
+          H.el('div', { className: 'sc-stat' }, [
+            H.el('span', { className: 'sc-stat-label', text: 'Catatan' }),
+            H.el('span', { className: 'sc-stat-val', style: { fontSize: '12px' }, text: 'Bukan laba bersih' })
+          ])
+        ])
+      );
+
+      const daily = Array.isArray(data.daily) ? data.daily : [];
+      if (daily.length === 0) {
+        dom.repDailyCard.replaceChildren(
+          H.el('p', { className: 'hint-text', style: { marginTop: '0' }, text: 'Tidak ada data harian.' })
+        );
+        return;
+      }
+
+      const activeDays = daily.filter(
+        (d) => Number(d.tx_count || 0) > 0 || Number(d.cash_received || 0) > 0
+      );
+      const shownDays = activeDays.length > 0 ? activeDays : daily.slice(0, 14);
+      const tbody = H.el('tbody');
+      shownDays.forEach((d) => {
+        tbody.appendChild(
+          H.el('tr', {}, [
+            H.el('td', { text: shortDayLabel(d.date) }),
+            H.el('td', { className: 'num', text: String(d.tx_count || 0) }),
+            H.el('td', { className: 'num', text: H.formatRupiah(d.sales_total || 0) }),
+            H.el('td', { className: 'num', text: H.formatRupiah(d.cash_received || 0) })
+          ])
+        );
+      });
+
+      dom.repDailyCard.replaceChildren(
+        H.el('div', { className: 'chart-title', text: 'Rincian Per Hari' }),
+        H.el('p', {
+          className: 'chart-sub',
+          text:
+            activeDays.length > 0
+              ? 'Menampilkan ' + activeDays.length + ' hari yang memiliki transaksi atau pembayaran.'
+              : 'Belum ada transaksi atau pembayaran pada periode ini.'
+        }),
+        H.el('div', { className: 'data-table-wrap' }, [
+          H.el('table', { className: 'data-table' }, [
+            H.el('thead', {}, [
+              H.el('tr', {}, [
+                H.el('th', { text: 'Tgl' }),
+                H.el('th', { className: 'num', text: 'Nota' }),
+                H.el('th', { className: 'num', text: 'Penjualan' }),
+                H.el('th', { className: 'num', text: 'Kas Masuk' })
+              ])
+            ]),
+            tbody
+          ])
+        ])
+      );
+    } catch (_err) {
+      if (token !== state.reportToken) return;
+      renderSummaryError(dom.repSummaryCard, 'LAPORAN PERIODE', 'Koneksi terputus.', '', loadPeriodReport);
+      dom.repDailyCard.replaceChildren();
+    }
+  }
+
+  async function fetchTransactionsForExport(start, end) {
+    const startIso = start + 'T00:00:00+07:00';
+    const endIso = H.shiftDateStr(end, 1) + 'T00:00:00+07:00';
+    const chunkSize = 500;
+    const maxRows = 5000;
+    let offset = 0;
+    const all = [];
+    let truncated = false;
+
+    while (offset < maxRows) {
+      const { data, error } = await state.client
+        .from('transactions')
+        .select(
+          'id, transaction_number, buyer_name, notes, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, created_at, updated_at, paid_at, paid_by, cancelled_at, cancelled_by, cancellation_reason'
+        )
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(offset, offset + chunkSize - 1);
+
+      if (error) throw error;
+      const rows = Array.isArray(data) ? data : [];
+      all.push(...rows);
+      if (rows.length < chunkSize) break;
+      offset += chunkSize;
+      if (offset >= maxRows) truncated = true;
+    }
+
+    return { rows: all, truncated };
+  }
+
+  async function handleExportCsv() {
+    if (state.exportBusy) return;
+    const start = state.reportStart;
+    const end = state.reportEnd;
+    if (!H.isValidDateStr(start) || !H.isValidDateStr(end) || end < start) {
+      showToast('Periksa rentang tanggal terlebih dahulu.');
+      return;
+    }
+
+    state.exportBusy = true;
+    dom.repExportCsvBtn.disabled = true;
+    dom.repExportJsonBtn.disabled = true;
+    dom.repExportStatus.textContent = 'Menyiapkan file CSV...';
+    dom.repExportStatus.hidden = false;
+
+    try {
+      const { rows, truncated } = await fetchTransactionsForExport(start, end);
+      const header = [
+        'No Transaksi',
+        'Waktu Catat (WIB)',
+        'Pembeli',
+        'Status',
+        'Total (Rp)',
+        'Dibayar (Rp)',
+        'Sisa (Rp)',
+        'Dicatat Oleh',
+        'Waktu Lunas (WIB)',
+        'Catatan',
+        'Alasan Batal'
+      ];
+      const lines = [header.map(csvCell).join(',')];
+      rows.forEach((tx) => {
+        lines.push(
+          [
+            tx.transaction_number,
+            H.formatDateTimeWib(tx.created_at),
+            tx.buyer_name,
+            H.statusInfo(tx.payment_status).label,
+            tx.total_amount,
+            tx.paid_amount,
+            tx.remaining_amount,
+            getUserName(tx.created_by),
+            tx.paid_at ? H.formatDateTimeWib(tx.paid_at) : '',
+            tx.notes || '',
+            tx.cancellation_reason || ''
+          ]
+            .map(csvCell)
+            .join(',')
+        );
+      });
+
+      const filename = 'bilal-kopi-transaksi-' + start + '-sd-' + end + '.csv';
+      downloadFile(filename, '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8;');
+      dom.repExportStatus.textContent =
+        'Berhasil mengunduh ' + rows.length + ' transaksi.' +
+        (truncated ? ' (Dibatasi 5.000 baris — persempit rentang tanggal untuk sisa data.)' : '');
+      showToast('CSV siap di folder Unduhan HP.');
+    } catch (_err) {
+      dom.repExportStatus.textContent = 'Gagal mengunduh CSV. Periksa koneksi lalu coba lagi.';
+    } finally {
+      state.exportBusy = false;
+      dom.repExportCsvBtn.disabled = false;
+      dom.repExportJsonBtn.disabled = false;
+    }
+  }
+
+  async function handleExportJson() {
+    if (state.exportBusy) return;
+    const start = state.reportStart;
+    const end = state.reportEnd;
+    if (!H.isValidDateStr(start) || !H.isValidDateStr(end) || end < start) {
+      showToast('Periksa rentang tanggal terlebih dahulu.');
+      return;
+    }
+
+    state.exportBusy = true;
+    dom.repExportCsvBtn.disabled = true;
+    dom.repExportJsonBtn.disabled = true;
+    dom.repExportStatus.textContent = 'Mengunduh transaksi, item & pembayaran...';
+    dom.repExportStatus.hidden = false;
+
+    try {
+      const { rows: txs, truncated } = await fetchTransactionsForExport(start, end);
+      const ids = txs.map((t) => t.id);
+      const items = [];
+      const payments = [];
+
+      // Pecah batch UUID 50 buah agar URL query PostgREST tetap pendek & aman
+      for (let i = 0; i < ids.length; i += 50) {
+        const batch = ids.slice(i, i + 50);
+        const [iRes, pRes] = await Promise.all([
+          state.client
+            .from('transaction_items')
+            .select('id, transaction_id, product_name, quantity, unit_price, subtotal, created_at')
+            .in('transaction_id', batch),
+          state.client
+            .from('transaction_payments')
+            .select('id, transaction_id, amount, status, payment_method, received_by, received_at, note, void_reason, voided_by, voided_at')
+            .in('transaction_id', batch)
+        ]);
+        if (iRes.error) throw iRes.error;
+        if (pRes.error) throw pRes.error;
+        items.push(...(iRes.data || []));
+        payments.push(...(pRes.data || []));
+      }
+
+      const payload = {
+        exported_at: new Date().toISOString(),
+        period_wib: { start, end },
+        truncated_at_5000: truncated,
+        profiles: state.profiles.map((p) => ({
+          id: p.id,
+          full_name: p.full_name,
+          role: p.role,
+          badge_color: p.badge_color,
+          is_active: p.is_active
+        })),
+        transactions: txs,
+        transaction_items: items,
+        transaction_payments: payments
+      };
+
+      const filename = 'bilal-kopi-backup-' + start + '-sd-' + end + '.json';
+      downloadFile(filename, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8;');
+      dom.repExportStatus.textContent =
+        'Backup selesai: ' + txs.length + ' nota, ' + items.length + ' item, ' + payments.length + ' pembayaran.' +
+        (truncated ? ' (Dibatasi 5.000 nota — pecah rentang tanggal.)' : '');
+      showToast('Backup JSON berhasil diunduh.');
+    } catch (_err) {
+      dom.repExportStatus.textContent = 'Gagal membuat backup JSON. Coba lagi.';
+    } finally {
+      state.exportBusy = false;
+      dom.repExportCsvBtn.disabled = false;
+      dom.repExportJsonBtn.disabled = false;
+    }
+  }
+
+  // =========================================================================
+  // 4. KELOLA PEKERJA & PROFIL
+  // =========================================================================
+  async function loadWorkersSection() {
+    const token = ++state.workersToken;
+    dom.workersList.replaceChildren(
+      H.el('div', { className: 'card state-card' }, [
+        H.el('div', { className: 'card-title', text: 'Memuat daftar akun...' }),
+        H.el('p', { className: 'card-desc', text: 'Mengambil profil dari Supabase.' })
+      ])
+    );
+
+    try {
+      await loadProfiles();
+      if (token !== state.workersToken) return;
+      if (state.profiles.length === 0) {
+        renderEmptyOrError(dom.workersList, null, 'Belum ada profil', 'Buat akun di Supabase Dashboard terlebih dahulu.');
+        return;
+      }
+      const wrap = H.el('div', { className: 'list-wrap', style: { marginTop: '0' } });
+      state.profiles.forEach((p) => {
+        const color = A.safeBadgeColor(p.badge_color);
+        wrap.appendChild(
+          H.el('div', { className: 'worker-manage-card' }, [
+            H.el('div', { className: 'worker-manage-info' }, [
+              H.el('div', {
+                className: 'avatar',
+                style: { backgroundColor: color },
+                text: cleanInitials(p.full_name)
+              }),
+              H.el('div', { style: { minWidth: '0' } }, [
+                H.el('div', {
+                  className: 'worker-manage-name',
+                  text: p.full_name + (p.id === state.me.id ? ' (Saya)' : '')
+                }),
+                H.el('div', { className: 'worker-manage-meta' }, [
+                  H.el('span', { className: 'status-badge status-cancelled', text: A.roleLabel(p.role) }),
+                  H.el('span', {
+                    className: 'status-badge ' + (p.is_active ? 'status-paid' : 'status-unpaid'),
+                    text: p.is_active ? 'Aktif' : 'Nonaktif'
+                  })
+                ])
+              ])
+            ]),
+            H.el('button', {
+              type: 'button',
+              className: 'btn-secondary btn-compact',
+              text: 'Kelola',
+              onClick: () => openManageProfileModal(p)
+            })
+          ])
+        );
+      });
+      dom.workersList.replaceChildren(wrap);
+    } catch (_err) {
+      if (token !== state.workersToken) return;
+      renderEmptyOrError(dom.workersList, null, 'Gagal memuat profil', 'Periksa koneksi internet.', loadWorkersSection);
+    }
+  }
+
+  function openManageProfileModal(profile) {
+    const isSelf = profile.id === state.me.id;
+    let selectedColor = A.safeBadgeColor(profile.badge_color);
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+
+    const nameInput = H.el('input', {
+      id: 'editProfName',
+      type: 'text',
+      className: 'input',
+      maxlength: '80',
+      value: profile.full_name
+    });
+    const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+
+    const activeCheck = H.el('input', {
+      id: 'editProfActive',
+      type: 'checkbox',
+      className: 'switch-check',
+      checked: profile.is_active === true,
+      disabled: isSelf
+    });
+
+    const reasonInput = H.el('textarea', {
+      id: 'editProfReason',
+      className: 'textarea-input',
+      maxlength: '300',
+      placeholder: 'Contoh: Ganti nama / aktifkan pekerja baru / nonaktifkan sementara'
+    });
+    const reasonErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+
+    const paletteGrid = H.el('div', { className: 'palette-grid' });
+    const paletteBtns = [];
+    function refreshPalette() {
+      paletteBtns.forEach((entry) => {
+        const active = entry.hex === selectedColor;
+        entry.btn.classList.toggle('is-selected', active);
+        entry.btn.setAttribute('aria-pressed', String(active));
+      });
+    }
+    PALETTE.forEach((c) => {
+      const btn = H.el('button', {
+        type: 'button',
+        className: 'palette-btn',
+        onClick: () => {
+          selectedColor = c.hex;
+          refreshPalette();
+        }
+      }, [
+        H.el('span', { className: 'color-dot', style: { backgroundColor: c.hex } }),
+        document.createTextNode(c.label)
+      ]);
+      paletteBtns.push({ hex: c.hex, btn });
+      paletteGrid.appendChild(btn);
+    });
+    refreshPalette();
+
+    const saveBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-primary',
+      text: 'Simpan Perubahan',
+      onClick: async () => {
+        if (state.modalBusy) return;
+        alertBox.hidden = true;
+        nameErr.hidden = true;
+        reasonErr.hidden = true;
+        nameInput.removeAttribute('aria-invalid');
+        reasonInput.removeAttribute('aria-invalid');
+
+        const name = nameInput.value.trim();
+        const reason = reasonInput.value.trim();
+        let bad = null;
+        if (name.length < 1 || name.length > 80) {
+          nameInput.setAttribute('aria-invalid', 'true');
+          nameErr.textContent = 'Nama wajib diisi (1–80 karakter).';
+          nameErr.hidden = false;
+          bad = nameInput;
+        }
+        if (reason.length < 3 || reason.length > 300) {
+          reasonInput.setAttribute('aria-invalid', 'true');
+          reasonErr.textContent = 'Alasan wajib diisi (3–300 karakter).';
+          reasonErr.hidden = false;
+          if (!bad) bad = reasonInput;
+        }
+        if (bad) {
+          bad.focus();
+          return;
+        }
+
+        state.modalBusy = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+
+        try {
+          const { error } = await state.client.rpc('admin_update_profile', {
+            p_target_id: profile.id,
+            p_full_name: name,
+            p_badge_color: selectedColor,
+            p_is_active: isSelf ? true : activeCheck.checked,
+            p_reason: reason
+          });
+          if (error) {
+            const mapped = H.mapRpcError(error);
+            if (mapped.isAuth) {
+              closeModal(true);
+              global.location.replace('../index.html?reason=inactive');
+              return;
+            }
+            alertBox.textContent = mapped.message;
+            alertBox.hidden = false;
+            return;
+          }
+          state.modalBusy = false;
+          closeModal(true);
+          showToast('Profil berhasil diperbarui & tercatat di Audit Log.');
+          await loadWorkersSection();
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus. Coba simpan ulang.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Simpan Perubahan';
+        }
+      }
+    });
+
+    openModal(
+      'Kelola ' + profile.full_name,
+      [
+        alertBox,
+        H.el('div', { className: 'field' }, [
+          H.el('label', { for: 'editProfName', text: 'Nama lengkap' }),
+          nameInput,
+          nameErr
+        ]),
+        H.el('div', { className: 'field' }, [
+          H.el('label', { text: 'Warna identitas (palet aman)' }),
+          paletteGrid
+        ]),
+        H.el('div', { className: 'field' }, [
+          H.el('label', { for: 'editProfActive', text: 'Status akses' }),
+          H.el('div', { className: 'switch-row' }, [
+            H.el('div', {}, [
+              H.el('div', { style: { fontWeight: '700', fontSize: '14px' }, text: 'Akun aktif bisa login' }),
+              H.el('div', {
+                className: 'hint-text',
+                style: { marginTop: '2px' },
+                text: isSelf
+                  ? 'Akun Super Admin sendiri tidak dapat dinonaktifkan.'
+                  : 'Jika dimatikan, akun ini langsung ditolak oleh database.'
+              })
+            ]),
+            activeCheck
+          ])
+        ]),
+        H.el('div', { className: 'field' }, [
+          H.el('label', { for: 'editProfReason', text: 'Alasan perubahan (wajib, min. 3 karakter)' }),
+          reasonInput,
+          reasonErr
+        ])
+      ],
+      [saveBtn]
+    );
+  }
+
+  // =========================================================================
+  // 5. AUDIT LOG
+  // =========================================================================
+  function renderAuditChips() {
+    dom.auditFilterChips.replaceChildren();
+    AUDIT_FILTERS.forEach((opt) => {
+      dom.auditFilterChips.appendChild(
+        H.el('button', {
+          type: 'button',
+          className: 'chip' + (state.auditActionFilter === opt.id ? ' is-active' : ''),
+          text: opt.label,
+          'aria-pressed': String(state.auditActionFilter === opt.id),
+          onClick: () => {
+            state.auditActionFilter = opt.id;
+            state.auditPage = 0;
+            renderAuditChips();
+            loadAuditSection();
+          }
+        })
+      );
+    });
+  }
+
+  async function loadAuditSection() {
+    const token = ++state.auditToken;
+    renderEmptyOrError(dom.auditList, dom.auditPager, 'Memuat audit log...', 'Mengambil riwayat aktivitas terbaru.');
+
+    const from = state.auditPage * PAGE_SIZE;
+    const to = from + PAGE_SIZE;
+
+    let query = state.client
+      .from('activity_logs')
+      .select('id, actor_id, action, entity_type, entity_id, old_data, new_data, reason, created_at')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
+
+    if (state.auditActionFilter !== 'all') {
+      query = query.eq('action', state.auditActionFilter);
+    }
+
+    try {
+      const { data, error } = await query.range(from, to);
+      if (token !== state.auditToken) return;
+      if (error) {
+        const mapped = H.mapRpcError(error);
+        if (mapped.isAuth) {
+          global.location.replace('../index.html?reason=inactive');
+          return;
+        }
+        renderEmptyOrError(dom.auditList, dom.auditPager, 'Gagal memuat audit log', mapped.message, loadAuditSection);
+        return;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      state.auditHasNext = rows.length > PAGE_SIZE;
+      const visible = state.auditHasNext ? rows.slice(0, PAGE_SIZE) : rows;
+      if (visible.length === 0) {
+        renderEmptyOrError(dom.auditList, dom.auditPager, 'Belum ada log aktivitas', 'Tidak ada jejak aktivitas pada filter ini.');
+        return;
+      }
+
+      const wrap = H.el('div', { className: 'list-wrap', style: { marginTop: '10px' } });
+      visible.forEach((log) => {
+        const actionText = ACTION_LABELS[log.action] || log.action;
+        wrap.appendChild(
+          H.el(
+            'button',
+            {
+              type: 'button',
+              className: 'audit-card',
+              onClick: () => openAuditDetailModal(log)
+            },
+            [
+              H.el('div', { className: 'audit-card-top' }, [
+                H.el('span', { className: 'audit-action', text: actionText }),
+                H.el('span', { className: 'tx-meta', text: H.formatDateTimeWib(log.created_at) })
+              ]),
+              H.el('div', {
+                className: 'tx-meta',
+                text: 'Pelaku: ' + getUserName(log.actor_id) + ' · Entitas: ' + log.entity_type
+              }),
+              log.reason
+                ? H.el('div', { className: 'audit-reason', text: 'Alasan: ' + log.reason })
+                : null
+            ]
+          )
+        );
+      });
+      dom.auditList.replaceChildren(wrap);
+
+      const showPager = state.auditPage > 0 || state.auditHasNext;
+      dom.auditPager.hidden = !showPager;
+      if (showPager) {
+        dom.auditPagerInfo.textContent = 'Halaman ' + (state.auditPage + 1);
+        dom.auditPrevPage.disabled = state.auditPage === 0;
+        dom.auditNextPage.disabled = !state.auditHasNext;
+      }
+    } catch (_err) {
+      if (token !== state.auditToken) return;
+      renderEmptyOrError(dom.auditList, dom.auditPager, 'Gagal memuat audit log', 'Koneksi terputus.', loadAuditSection);
+    }
+  }
+
+  function openAuditDetailModal(log) {
+    const body = [
+      H.el('div', { className: 'detail-box' }, [
+        H.el('div', { className: 'detail-row' }, [
+          H.el('span', { className: 'info-label', text: 'Aktivitas' }),
+          H.el('span', { className: 'detail-row-val', text: ACTION_LABELS[log.action] || log.action })
+        ]),
+        H.el('div', { className: 'detail-row' }, [
+          H.el('span', { className: 'info-label', text: 'Pelaku' }),
+          H.el('span', { className: 'detail-row-val', text: getUserName(log.actor_id) })
+        ]),
+        H.el('div', { className: 'detail-row' }, [
+          H.el('span', { className: 'info-label', text: 'Waktu' }),
+          H.el('span', { className: 'detail-row-val', text: H.formatDateTimeWib(log.created_at) })
+        ]),
+        H.el('div', { className: 'detail-row' }, [
+          H.el('span', { className: 'info-label', text: 'Entitas' }),
+          H.el('span', { className: 'detail-row-val', text: log.entity_type })
+        ]),
+        log.reason
+          ? H.el('div', { className: 'detail-row' }, [
+              H.el('span', { className: 'info-label', text: 'Alasan' }),
+              H.el('span', { className: 'detail-row-val', text: log.reason })
+            ])
+          : null
+      ])
+    ];
+
+    if (log.old_data) {
+      body.push(H.el('div', { className: 'detail-section-title', text: 'Data Sebelum' }));
+      body.push(H.el('pre', { className: 'json-pre', text: JSON.stringify(log.old_data, null, 2) }));
+    }
+    if (log.new_data) {
+      body.push(H.el('div', { className: 'detail-section-title', text: 'Data Sesudah' }));
+      body.push(H.el('pre', { className: 'json-pre', text: JSON.stringify(log.new_data, null, 2) }));
+    }
+
+    openModal('Detail Jejak Audit', body, [
+      H.el('button', { type: 'button', className: 'btn-secondary', style: { width: '100%' }, text: 'Tutup', onClick: () => closeModal() })
+    ]);
+  }
+
+  // =========================================================================
+  // MODAL HELPERS & AKUN
+  // =========================================================================
+  function openModal(title, bodyNodes, footerNodes) {
+    dom.modalTitle.textContent = title;
+    dom.modalBody.replaceChildren(...(bodyNodes || []).filter(Boolean));
+    const f = (footerNodes || []).filter(Boolean);
+    if (f.length > 0) {
+      dom.modalFooter.replaceChildren(...f);
+      dom.modalFooter.hidden = false;
+    } else {
+      dom.modalFooter.replaceChildren();
+      dom.modalFooter.hidden = true;
+    }
+    dom.modalBackdrop.hidden = false;
+    document.body.style.overflow = 'hidden';
+    dom.modalClose.focus();
+  }
+
+  function closeModal(force) {
+    if (state.modalBusy && !force) return;
+    dom.modalBackdrop.hidden = true;
+    dom.modalBody.replaceChildren();
+    dom.modalFooter.replaceChildren();
+    dom.modalFooter.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  function openAccountModal() {
+    const color = A.safeBadgeColor(state.me.badge_color);
+    const logoutBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-danger-outline',
+      style: { width: '100%' },
+      text: 'Keluar dari Aplikasi',
+      onClick: async () => {
+        logoutBtn.disabled = true;
+        logoutBtn.textContent = 'Keluar...';
+        try {
+          await state.client.auth.signOut({ scope: 'local' });
+        } catch (_err) {
+          // Lanjut redirect
+        }
+        global.location.replace('../index.html?reason=signed_out');
+      }
+    });
+
+    openModal(
+      'Akun Super Admin',
+      [
+        H.el('div', { className: 'detail-box' }, [
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Nama' }),
+            H.el('span', { className: 'detail-row-val', text: state.me.full_name })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Peran' }),
+            H.el('span', { className: 'detail-row-val', text: A.roleLabel(state.me.role) })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Email' }),
+            H.el('span', { className: 'detail-row-val', text: state.user.email || '-' })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Warna identitas' }),
+            H.el('span', { className: 'detail-row-val' }, [
+              H.el('span', { className: 'color-dot', style: { backgroundColor: color } }),
+              document.createTextNode(' ' + color)
+            ])
+          ])
+        ]),
+        H.el('p', {
+          className: 'hint-text',
+          style: { marginTop: '12px' },
+          text: 'Tidak ada tombol hapus permanen untuk transaksi. Gunakan Koreksi, Void Pembayaran, atau Batal Transaksi dengan alasan agar jejak audit tetap utuh.'
+        })
+      ],
+      [logoutBtn]
+    );
+  }
+
+  // =========================================================================
+  // MODAL DETAIL TRANSAKSI (ADMIN: BAYAR, KOREKSI, VOID, BATALKAN)
+  // =========================================================================
+  async function openDetailModal(txId) {
+    const token = ++state.detailToken;
+    openModal(
+      'Detail Transaksi',
+      [
+        H.el('div', { className: 'card state-card' }, [
+          H.el('div', { className: 'card-title', text: 'Memuat rincian...' }),
+          H.el('p', { className: 'card-desc', text: 'Mengambil item & riwayat pembayaran.' })
+        ])
+      ],
+      []
+    );
+
+    try {
+      const [txRes, itemsRes, payRes] = await Promise.all([
+        state.client
+          .from('transactions')
+          .select(
+            'id, transaction_number, buyer_name, notes, total_amount, paid_amount, remaining_amount, payment_status, version, created_by, created_at, paid_at, paid_by, cancelled_at, cancelled_by, cancellation_reason'
+          )
+          .eq('id', txId)
+          .maybeSingle(),
+        state.client
+          .from('transaction_items')
+          .select('id, product_name, quantity, unit_price, subtotal')
+          .eq('transaction_id', txId)
+          .order('created_at', { ascending: true }),
+        state.client
+          .from('transaction_payments')
+          .select('id, amount, status, received_by, received_at, note, void_reason, voided_by, voided_at')
+          .eq('transaction_id', txId)
+          .order('received_at', { ascending: true })
+      ]);
+
+      if (token !== state.detailToken || dom.modalBackdrop.hidden) return;
+      const err = txRes.error || itemsRes.error || payRes.error;
+      if (err) {
+        const mapped = H.mapRpcError(err);
+        if (mapped.isAuth) {
+          closeModal(true);
+          global.location.replace('../index.html?reason=inactive');
+          return;
+        }
+        openModal('Detail Transaksi', [
+          H.el('div', { className: 'alert is-error', text: mapped.message }),
+          H.el('button', { type: 'button', className: 'btn-secondary', style: { width: '100%' }, text: 'Coba lagi', onClick: () => openDetailModal(txId) })
+        ], []);
+        return;
+      }
+
+      const tx = txRes.data;
+      if (!tx) {
+        openModal('Detail Transaksi', [H.el('div', { className: 'alert is-error', text: 'Transaksi tidak ditemukan.' })], []);
+        return;
+      }
+
+      const items = Array.isArray(itemsRes.data) ? itemsRes.data : [];
+      const payments = Array.isArray(payRes.data) ? payRes.data : [];
+      const validPayments = payments.filter((p) => p.status === 'valid');
+      const st = H.statusInfo(tx.payment_status);
+      const creatorName = getUserName(tx.created_by);
+      const creatorColor = getUserColor(tx.created_by);
+      const receipt = H.buildReceiptText(tx, items, creatorName);
+
+      const body = [
+        H.el('div', { className: 'detail-box' }, [
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'No. Nota (v' + tx.version + ')' }),
+            H.el('span', { className: 'detail-row-val', text: tx.transaction_number })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Pembeli' }),
+            H.el('span', { className: 'detail-row-val', text: tx.buyer_name })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Dicatat oleh' }),
+            H.el('span', { className: 'detail-row-val' }, [
+              H.el('span', { className: 'worker-tag' }, [
+                H.el('span', { className: 'worker-tag-dot', style: { backgroundColor: creatorColor } }),
+                document.createTextNode(creatorName)
+              ])
+            ])
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Waktu catat' }),
+            H.el('span', { className: 'detail-row-val', text: H.formatDateTimeWib(tx.created_at) })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Status' }),
+            H.el('span', { className: 'status-badge ' + st.cls, text: st.label })
+          ]),
+          tx.notes
+            ? H.el('div', { className: 'detail-row' }, [
+                H.el('span', { className: 'info-label', text: 'Catatan' }),
+                H.el('span', { className: 'detail-row-val', text: tx.notes })
+              ])
+            : null,
+          tx.payment_status === 'cancelled' && tx.cancellation_reason
+            ? H.el('div', { className: 'detail-row' }, [
+                H.el('span', { className: 'info-label', text: 'Alasan batal' }),
+                H.el('span', { className: 'detail-row-val', style: { color: '#BE123C' }, text: tx.cancellation_reason })
+              ])
+            : null
+        ]),
+
+        H.el('div', { className: 'detail-section-title', text: 'Rincian Produk' }),
+        H.el(
+          'div',
+          { className: 'detail-box' },
+          items.length > 0
+            ? items.map((it) =>
+                H.el('div', { className: 'detail-row' }, [
+                  H.el('div', {}, [
+                    H.el('div', { style: { fontWeight: '700' }, text: it.product_name }),
+                    H.el('div', { className: 'hint-text', style: { marginTop: '1px' }, text: it.quantity + ' × ' + H.formatRupiah(it.unit_price) })
+                  ]),
+                  H.el('span', { className: 'detail-row-val', text: H.formatRupiah(it.subtotal) })
+                ])
+              )
+            : [H.el('p', { className: 'hint-text', text: 'Tidak ada item.' })]
+        ),
+
+        H.el('div', { className: 'detail-box', style: { marginTop: '10px' } }, [
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Total Tagihan' }),
+            H.el('span', { className: 'detail-row-val', text: H.formatRupiah(tx.total_amount) })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Sudah Dibayar' }),
+            H.el('span', { className: 'detail-row-val', style: { color: '#047857' }, text: H.formatRupiah(tx.paid_amount) })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', style: { fontWeight: '700' }, text: 'Sisa Tagihan' }),
+            H.el('span', {
+              className: 'detail-row-val',
+              style: { color: Number(tx.remaining_amount) > 0 && tx.payment_status !== 'cancelled' ? '#BE123C' : '#0F172A' },
+              text: tx.payment_status === 'cancelled' ? 'Rp0' : H.formatRupiah(tx.remaining_amount)
+            })
+          ])
+        ]),
+
+        H.el('div', { className: 'detail-section-title', text: 'Riwayat Pembayaran' }),
+        H.el(
+          'div',
+          { className: 'detail-box' },
+          payments.length > 0
+            ? payments.map((p) => {
+                const isVoid = p.status === 'voided';
+                return H.el('div', { className: 'pay-history-item' }, [
+                  H.el('div', { className: 'detail-row', style: { padding: '0', alignItems: 'center' } }, [
+                    H.el('div', { style: { minWidth: '0', flex: '1' } }, [
+                      H.el('div', {
+                        className: isVoid ? 'pay-voided' : '',
+                        style: { fontWeight: '700' },
+                        text: H.formatRupiah(p.amount) + (isVoid ? ' (Di-void)' : '')
+                      }),
+                      H.el('div', {
+                        className: 'hint-text',
+                        style: { marginTop: '2px' },
+                        text: 'Diterima ' + getUserName(p.received_by) + ' · ' + H.formatDateTimeWib(p.received_at)
+                      }),
+                      p.note ? H.el('div', { className: 'hint-text', text: 'Catatan: ' + p.note }) : null,
+                      isVoid && p.void_reason
+                        ? H.el('div', {
+                            className: 'hint-text',
+                            style: { color: '#BE123C' },
+                            text: 'Void (' + getUserName(p.voided_by) + '): ' + p.void_reason
+                          })
+                        : null
+                    ]),
+                    isVoid
+                      ? H.el('span', { className: 'status-badge status-cancelled', text: 'Void' })
+                      : H.el('button', {
+                          type: 'button',
+                          className: 'btn-void-sm',
+                          text: 'Void',
+                          onClick: () => openVoidPaymentModal(tx, p)
+                        })
+                  ])
+                ]);
+              })
+            : [H.el('p', { className: 'hint-text', style: { marginTop: '0' }, text: 'Belum ada pembayaran masuk.' })]
+        ),
+
+        H.el('div', { className: 'btn-row' }, [
+          H.el('button', {
+            type: 'button',
+            className: 'btn-secondary',
+            text: 'Salin Struk',
+            onClick: async () => {
+              const ok = await H.copyText(receipt);
+              showToast(ok ? 'Struk disalin.' : 'Gagal menyalin.');
+            }
+          }),
+          H.el('a', {
+            className: 'btn-wa',
+            href: 'https://wa.me/?text=' + encodeURIComponent(receipt),
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            text: 'Kirim WA'
+          })
+        ])
+      ];
+
+      const footer = [];
+      if (tx.payment_status !== 'cancelled') {
+        if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
+          footer.push(
+            H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
+              H.el('button', { type: 'button', className: 'btn-secondary', text: 'Bayar Cicil', onClick: () => openInstallmentModal(tx) }),
+              H.el('button', { type: 'button', className: 'btn-success', text: 'Tandai Lunas', onClick: () => openConfirmFullPayModal(tx) })
+            ])
+          );
+        }
+        footer.push(
+          H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [
+            H.el('button', {
+              type: 'button',
+              className: 'btn-warn-outline',
+              text: 'Koreksi Nota',
+              onClick: () => openCorrectModal(tx, items)
+            }),
+            H.el('button', {
+              type: 'button',
+              className: 'btn-danger-outline',
+              text: 'Batalkan Nota',
+              onClick: () => openCancelModal(tx, validPayments.length)
+            })
+          ])
+        );
+      }
+
+      openModal('Detail ' + tx.transaction_number, body, footer);
+    } catch (_err) {
+      if (token !== state.detailToken) return;
+      openModal('Detail Transaksi', [
+        H.el('div', { className: 'alert is-error', text: 'Koneksi terputus.' }),
+        H.el('button', { type: 'button', className: 'btn-secondary', style: { width: '100%' }, text: 'Coba lagi', onClick: () => openDetailModal(txId) })
+      ], []);
+    }
+  }
+
+  // ===== MODAL KOREKSI TRANSAKSI (WITH OPTIMISTIC VERSION CHECK) =====
+  function openCorrectModal(tx, currentItems) {
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const conflictBox = H.el('div', { className: 'alert is-warn', role: 'alert', hidden: true });
+    const paidAmt = Number(tx.paid_amount || 0);
+
+    const buyerInput = H.el('input', {
+      id: 'corrBuyer',
+      type: 'text',
+      className: 'input',
+      maxlength: '100',
+      value: tx.buyer_name
+    });
+    const buyerErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+
+    const notesInput = H.el('input', {
+      id: 'corrNotes',
+      type: 'text',
+      className: 'input',
+      maxlength: '300',
+      value: tx.notes || '',
+      placeholder: 'Opsional'
+    });
+
+    const reasonInput = H.el('textarea', {
+      id: 'corrReason',
+      className: 'textarea-input',
+      maxlength: '300',
+      placeholder: 'Contoh: Salah ketik harga kopi sanger'
+    });
+    const reasonErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+
+    const itemsStack = H.el('div', { className: 'items-stack' });
+    const totalValEl = H.el('span', { className: 'total-bar-val', text: H.formatRupiah(tx.total_amount) });
+    const warnUnderPaid = H.el('p', {
+      className: 'hint-text',
+      style: { color: '#BE123C', fontWeight: '700', marginBottom: '6px' },
+      hidden: true
+    });
+
+    const rows = [];
+    function recalc() {
+      let grand = 0;
+      let allValid = true;
+      rows.forEach((r, idx) => {
+        r.numEl.textContent = 'Item ' + (idx + 1);
+        r.removeBtn.hidden = rows.length <= 1;
+        const q = H.parseQtyInput(r.qtyInput.value);
+        const p = H.parseRupiahInput(r.priceInput.value, 0, 100000000);
+        if (q.valid && p.valid) {
+          const sub = q.value * p.value;
+          grand += sub;
+          r.subEl.textContent = 'Subtotal: ' + H.formatRupiah(sub);
+        } else {
+          allValid = false;
+          r.subEl.textContent = 'Subtotal: -';
+        }
+      });
+      totalValEl.textContent = H.formatRupiah(grand);
+      if (allValid && grand < paidAmt) {
+        warnUnderPaid.textContent =
+          'Total baru (' + H.formatRupiah(grand) + ') lebih kecil dari yang sudah dibayar (' +
+          H.formatRupiah(paidAmt) + '). Void pembayaran dulu sebelum menyimpan.';
+        warnUnderPaid.hidden = false;
+      } else {
+        warnUnderPaid.hidden = true;
+      }
+    }
+
+    function addRow(prefill) {
+      if (rows.length >= 100) {
+        showToast('Maksimal 100 item.');
+        return;
+      }
+      const numEl = H.el('span', { className: 'item-editor-num', text: 'Item' });
+      const nameInput = H.el('input', {
+        type: 'text',
+        className: 'input',
+        maxlength: '100',
+        list: 'menuSuggestions',
+        value: prefill ? prefill.product_name : ''
+      });
+      const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+      const qtyInput = H.el('input', {
+        type: 'text',
+        inputmode: 'numeric',
+        className: 'input',
+        value: prefill ? String(prefill.quantity) : '1'
+      });
+      const qtyErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+      const priceInput = H.el('input', {
+        type: 'text',
+        inputmode: 'numeric',
+        className: 'input',
+        value: prefill ? String(prefill.unit_price) : ''
+      });
+      const priceErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+      const subEl = H.el('div', { className: 'item-sub-preview', text: 'Subtotal: -' });
+
+      const obj = { numEl, nameInput, nameErr, qtyInput, qtyErr, priceInput, priceErr, subEl, removeBtn: null, wrap: null };
+      const removeBtn = H.el('button', {
+        type: 'button',
+        className: 'item-remove-btn',
+        text: 'Hapus',
+        onClick: () => {
+          if (rows.length <= 1) return;
+          const idx = rows.indexOf(obj);
+          if (idx >= 0) rows.splice(idx, 1);
+          obj.wrap.remove();
+          recalc();
+        }
+      });
+      obj.removeBtn = removeBtn;
+
+      const clear = (elErr, elInp) => {
+        elErr.hidden = true;
+        elInp.removeAttribute('aria-invalid');
+        alertBox.hidden = true;
+      };
+      nameInput.addEventListener('input', () => clear(nameErr, nameInput));
+      qtyInput.addEventListener('input', () => { clear(qtyErr, qtyInput); recalc(); });
+      priceInput.addEventListener('input', () => { clear(priceErr, priceInput); recalc(); });
+
+      obj.wrap = H.el('div', { className: 'item-editor' }, [
+        H.el('div', { className: 'item-editor-head' }, [numEl, removeBtn]),
+        H.el('div', { className: 'field', style: { marginBottom: '0' } }, [H.el('label', { text: 'Nama produk' }), nameInput, nameErr]),
+        H.el('div', { className: 'item-grid' }, [
+          H.el('div', { className: 'field', style: { marginBottom: '0' } }, [H.el('label', { text: 'Jumlah' }), qtyInput, qtyErr]),
+          H.el('div', { className: 'field', style: { marginBottom: '0' } }, [H.el('label', { text: 'Harga satuan (Rp)' }), priceInput, priceErr])
+        ]),
+        subEl
+      ]);
+      rows.push(obj);
+      itemsStack.appendChild(obj.wrap);
+      recalc();
+    }
+
+    (currentItems && currentItems.length > 0 ? currentItems : [null]).forEach(addRow);
+
+    const addItemBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-secondary',
+      style: { width: '100%', marginBottom: '14px' },
+      text: '+ Tambah Item',
+      onClick: () => addRow(null)
+    });
+
+    const backBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-secondary',
+      text: 'Batal',
+      onClick: () => openDetailModal(tx.id)
+    });
+
+    const saveBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-primary',
+      text: 'Simpan Koreksi',
+      onClick: async () => {
+        if (state.modalBusy) return;
+        alertBox.hidden = true;
+        buyerErr.hidden = true;
+        reasonErr.hidden = true;
+        buyerInput.removeAttribute('aria-invalid');
+        reasonInput.removeAttribute('aria-invalid');
+
+        let firstBad = null;
+        const buyer = buyerInput.value.trim();
+        if (!buyer || buyer.length > 100) {
+          buyerInput.setAttribute('aria-invalid', 'true');
+          buyerErr.textContent = 'Nama pembeli wajib diisi (1–100 karakter).';
+          buyerErr.hidden = false;
+          firstBad = buyerInput;
+        }
+        const reason = reasonInput.value.trim();
+        if (reason.length < 3 || reason.length > 300) {
+          reasonInput.setAttribute('aria-invalid', 'true');
+          reasonErr.textContent = 'Alasan koreksi wajib diisi (3–300 karakter).';
+          reasonErr.hidden = false;
+          if (!firstBad) firstBad = reasonInput;
+        }
+
+        const payload = [];
+        rows.forEach((r) => {
+          const prod = r.nameInput.value.trim();
+          if (!prod || prod.length > 100) {
+            r.nameInput.setAttribute('aria-invalid', 'true');
+            r.nameErr.textContent = 'Nama produk wajib diisi (1–100 karakter).';
+            r.nameErr.hidden = false;
+            if (!firstBad) firstBad = r.nameInput;
+          }
+          const q = H.parseQtyInput(r.qtyInput.value);
+          if (!q.valid) {
+            r.qtyInput.setAttribute('aria-invalid', 'true');
+            r.qtyErr.textContent = q.error;
+            r.qtyErr.hidden = false;
+            if (!firstBad) firstBad = r.qtyInput;
+          }
+          const p = H.parseRupiahInput(r.priceInput.value, 0, 100000000);
+          if (!p.valid) {
+            r.priceInput.setAttribute('aria-invalid', 'true');
+            r.priceErr.textContent = p.error;
+            r.priceErr.hidden = false;
+            if (!firstBad) firstBad = r.priceInput;
+          }
+          if (prod && q.valid && p.valid) {
+            payload.push({ product_name: prod, quantity: q.value, unit_price: p.value });
+          }
+        });
+
+        if (firstBad) {
+          firstBad.focus();
+          return;
+        }
+
+        state.modalBusy = true;
+        saveBtn.disabled = true;
+        backBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+
+        try {
+          const { error } = await state.client.rpc('correct_transaction', {
+            p_transaction_id: tx.id,
+            p_expected_version: tx.version,
+            p_buyer_name: buyer,
+            p_items: payload,
+            p_notes: notesInput.value.trim() || null,
+            p_reason: reason
+          });
+
+          if (error) {
+            const raw = String(error.message || '');
+            const mapped = H.mapRpcError(error);
+            if (mapped.isAuth) {
+              closeModal(true);
+              global.location.replace('../index.html?reason=inactive');
+              return;
+            }
+            if (raw.startsWith('VERSION_CONFLICT:')) {
+              const latestRes = await state.client
+                .from('transactions')
+                .select('version, buyer_name, total_amount, paid_amount, payment_status')
+                .eq('id', tx.id)
+                .maybeSingle();
+              const latest = latestRes.data;
+              conflictBox.replaceChildren(
+                document.createTextNode(
+                  mapped.message +
+                  (latest
+                    ? ' Versi terbaru server: v' + latest.version + ' · Total ' + H.formatRupiah(latest.total_amount) + ' · Dibayar ' + H.formatRupiah(latest.paid_amount) + ' (' + H.statusInfo(latest.payment_status).label + ').'
+                    : '')
+                ),
+                H.el('button', {
+                  type: 'button',
+                  className: 'btn-secondary btn-compact',
+                  style: { marginTop: '8px', display: 'block' },
+                  text: 'Buka Data Terbaru',
+                  onClick: () => openDetailModal(tx.id)
+                })
+              );
+              conflictBox.hidden = false;
+              return;
+            }
+            alertBox.textContent = mapped.message;
+            alertBox.hidden = false;
+            return;
+          }
+
+          state.modalBusy = false;
+          showToast('Koreksi tersimpan & dicatat ke Audit Log.');
+          refreshCurrentSection();
+          openDetailModal(tx.id);
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus saat menyimpan koreksi.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          saveBtn.disabled = false;
+          backBtn.disabled = false;
+          saveBtn.textContent = 'Simpan Koreksi';
+        }
+      }
+    });
+
+    openModal(
+      'Koreksi ' + tx.transaction_number,
+      [
+        alertBox,
+        conflictBox,
+        H.el('div', {
+          className: 'alert is-info',
+          text: 'Draf versi v' + tx.version + ' · Sudah dibayar: ' + H.formatRupiah(paidAmt) + '. Setiap koreksi disimpan ke Audit Log.'
+        }),
+        H.el('div', { className: 'field' }, [H.el('label', { for: 'corrBuyer', text: 'Nama pembeli' }), buyerInput, buyerErr]),
+        itemsStack,
+        addItemBtn,
+        H.el('div', { className: 'field' }, [H.el('label', { for: 'corrNotes', text: 'Catatan (opsional)' }), notesInput]),
+        H.el('div', { className: 'field' }, [H.el('label', { for: 'corrReason', text: 'Alasan koreksi (wajib, min. 3 karakter)' }), reasonInput, reasonErr])
+      ],
+      [
+        warnUnderPaid,
+        H.el('div', { className: 'total-bar' }, [
+          H.el('span', { className: 'total-bar-label', text: 'Total Baru' }),
+          totalValEl
+        ]),
+        H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, saveBtn])
+      ]
+    );
+  }
+
+  // ===== MODAL VOID PEMBAYARAN =====
+  function openVoidPaymentModal(tx, payment) {
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const reasonInput = H.el('textarea', {
+      id: 'voidReason',
+      className: 'textarea-input',
+      maxlength: '300',
+      placeholder: 'Contoh: Salah tekan tombol lunas / uang belum masuk'
+    });
+    const reasonErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+
+    const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Kembali', onClick: () => openDetailModal(tx.id) });
+    const confirmBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-danger',
+      text: 'Ya, Void Bayar',
+      onClick: async () => {
+        if (state.modalBusy) return;
+        alertBox.hidden = true;
+        reasonErr.hidden = true;
+        reasonInput.removeAttribute('aria-invalid');
+        const reason = reasonInput.value.trim();
+        if (reason.length < 3 || reason.length > 300) {
+          reasonInput.setAttribute('aria-invalid', 'true');
+          reasonErr.textContent = 'Alasan void wajib diisi (3–300 karakter).';
+          reasonErr.hidden = false;
+          reasonInput.focus();
+          return;
+        }
+
+        state.modalBusy = true;
+        confirmBtn.disabled = true;
+        backBtn.disabled = true;
+        confirmBtn.textContent = 'Memproses...';
+        try {
+          const { error } = await state.client.rpc('void_payment', {
+            p_payment_id: payment.id,
+            p_expected_tx_version: tx.version,
+            p_reason: reason
+          });
+          if (error) {
+            const mapped = H.mapRpcError(error);
+            if (mapped.isAuth) {
+              closeModal(true);
+              global.location.replace('../index.html?reason=inactive');
+              return;
+            }
+            alertBox.textContent = mapped.message;
+            alertBox.hidden = false;
+            return;
+          }
+          state.modalBusy = false;
+          showToast('Pembayaran di-void & saldo nota dihitung ulang.');
+          refreshCurrentSection();
+          openDetailModal(tx.id);
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          confirmBtn.disabled = false;
+          backBtn.disabled = false;
+          confirmBtn.textContent = 'Ya, Void Bayar';
+        }
+      }
+    });
+
+    openModal(
+      'Void Pembayaran',
+      [
+        alertBox,
+        H.el('div', { className: 'detail-box', style: { marginBottom: '12px' } }, [
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Nota' }),
+            H.el('span', { className: 'detail-row-val', text: tx.transaction_number })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Nominal di-void' }),
+            H.el('span', { className: 'detail-row-val', style: { color: '#BE123C' }, text: H.formatRupiah(payment.amount) })
+          ]),
+          H.el('div', { className: 'detail-row' }, [
+            H.el('span', { className: 'info-label', text: 'Diterima oleh' }),
+            H.el('span', { className: 'detail-row-val', text: getUserName(payment.received_by) })
+          ])
+        ]),
+        H.el('div', { className: 'field' }, [
+          H.el('label', { for: 'voidReason', text: 'Alasan void pembayaran (wajib, min. 3 karakter)' }),
+          reasonInput,
+          reasonErr
+        ])
+      ],
+      [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, confirmBtn])]
+    );
+  }
+
+  // ===== MODAL BATALKAN TRANSAKSI =====
+  function openCancelModal(tx, validPayCount) {
+    const blockedByPayment = Number(tx.paid_amount || 0) > 0 || validPayCount > 0;
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const reasonInput = H.el('textarea', {
+      id: 'cancelReason',
+      className: 'textarea-input',
+      maxlength: '300',
+      placeholder: 'Contoh: Transaksi dobel input oleh pekerja',
+      disabled: blockedByPayment
+    });
+    const reasonErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+    const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Kembali', onClick: () => openDetailModal(tx.id) });
+    const confirmBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-danger',
+      text: 'Ya, Batalkan Nota',
+      disabled: blockedByPayment,
+      onClick: async () => {
+        if (state.modalBusy || blockedByPayment) return;
+        alertBox.hidden = true;
+        reasonErr.hidden = true;
+        reasonInput.removeAttribute('aria-invalid');
+        const reason = reasonInput.value.trim();
+        if (reason.length < 3 || reason.length > 300) {
+          reasonInput.setAttribute('aria-invalid', 'true');
+          reasonErr.textContent = 'Alasan pembatalan wajib diisi (3–300 karakter).';
+          reasonErr.hidden = false;
+          reasonInput.focus();
+          return;
+        }
+        state.modalBusy = true;
+        confirmBtn.disabled = true;
+        backBtn.disabled = true;
+        confirmBtn.textContent = 'Membatalkan...';
+        try {
+          const { error } = await state.client.rpc('cancel_transaction', {
+            p_transaction_id: tx.id,
+            p_expected_version: tx.version,
+            p_reason: reason
+          });
+          if (error) {
+            const mapped = H.mapRpcError(error);
+            if (mapped.isAuth) {
+              closeModal(true);
+              global.location.replace('../index.html?reason=inactive');
+              return;
+            }
+            alertBox.textContent = mapped.message;
+            alertBox.hidden = false;
+            return;
+          }
+          state.modalBusy = false;
+          showToast('Nota dibatalkan & tidak dihitung sebagai penjualan/piutang.');
+          refreshCurrentSection();
+          openDetailModal(tx.id);
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          confirmBtn.disabled = blockedByPayment;
+          backBtn.disabled = false;
+          confirmBtn.textContent = 'Ya, Batalkan Nota';
+        }
+      }
+    });
+
+    openModal(
+      'Batalkan ' + tx.transaction_number,
+      [
+        alertBox,
+        blockedByPayment
+          ? H.el('div', {
+              className: 'alert is-warn',
+              text: 'Nota ini masih memiliki pembayaran sah (' + H.formatRupiah(tx.paid_amount) + '). Kembali ke detail lalu tekan "Void" pada seluruh pembayaran terlebih dahulu.'
+            })
+          : H.el('div', {
+              className: 'alert is-info',
+              text: 'Nota tidak akan dihapus permanen — statusnya diubah menjadi Dibatalkan dengan alasan tersimpan di Audit Log.'
+            }),
+        H.el('div', { className: 'field' }, [
+          H.el('label', { for: 'cancelReason', text: 'Alasan pembatalan (wajib, min. 3 karakter)' }),
+          reasonInput,
+          reasonErr
+        ])
+      ],
+      [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, confirmBtn])]
+    );
+  }
+
+  // ===== MODAL TAMBAH TRANSAKSI & BAYAR (REUSE ALUR AMAN IDEMPOTENT) =====
+  function openNewTransactionModal() {
+    state.txDraftKey = null;
+    state.txDraftSig = null;
+
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const buyerInput = H.el('input', { id: 'admNewBuyer', type: 'text', className: 'input', maxlength: '100', placeholder: 'Contoh: Budi' });
+    const buyerErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+    const notesInput = H.el('input', { id: 'admNewNotes', type: 'text', className: 'input', maxlength: '300', placeholder: 'Opsional' });
+    const itemsStack = H.el('div', { className: 'items-stack' });
+    const totalValEl = H.el('span', { className: 'total-bar-val', text: 'Rp0' });
+    const rows = [];
+
+    function recalc() {
+      let grand = 0;
+      rows.forEach((r, idx) => {
+        r.numEl.textContent = 'Item ' + (idx + 1);
+        r.removeBtn.hidden = rows.length <= 1;
+        const q = H.parseQtyInput(r.qtyInput.value);
+        const p = H.parseRupiahInput(r.priceInput.value, 0, 100000000);
+        if (q.valid && p.valid) {
+          const sub = q.value * p.value;
+          grand += sub;
+          r.subEl.textContent = 'Subtotal: ' + H.formatRupiah(sub);
+        } else {
+          r.subEl.textContent = 'Subtotal: -';
+        }
+      });
+      totalValEl.textContent = H.formatRupiah(grand);
+    }
+
+    function addRow() {
+      if (rows.length >= 100) return;
+      const numEl = H.el('span', { className: 'item-editor-num', text: 'Item' });
+      const nameInput = H.el('input', { type: 'text', className: 'input', maxlength: '100', list: 'menuSuggestions', placeholder: 'Nama produk' });
+      const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+      const qtyInput = H.el('input', { type: 'text', inputmode: 'numeric', className: 'input', value: '1' });
+      const qtyErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+      const priceInput = H.el('input', { type: 'text', inputmode: 'numeric', className: 'input', placeholder: '20000' });
+      const priceErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+      const subEl = H.el('div', { className: 'item-sub-preview', text: 'Subtotal: -' });
+      const obj = { numEl, nameInput, nameErr, qtyInput, qtyErr, priceInput, priceErr, subEl, removeBtn: null, wrap: null };
+      const removeBtn = H.el('button', {
+        type: 'button',
+        className: 'item-remove-btn',
+        text: 'Hapus',
+        onClick: () => {
+          if (rows.length <= 1) return;
+          rows.splice(rows.indexOf(obj), 1);
+          obj.wrap.remove();
+          recalc();
+        }
+      });
+      obj.removeBtn = removeBtn;
+      nameInput.addEventListener('input', () => { nameErr.hidden = true; nameInput.removeAttribute('aria-invalid'); });
+      qtyInput.addEventListener('input', () => { qtyErr.hidden = true; qtyInput.removeAttribute('aria-invalid'); recalc(); });
+      priceInput.addEventListener('input', () => { priceErr.hidden = true; priceInput.removeAttribute('aria-invalid'); recalc(); });
+      obj.wrap = H.el('div', { className: 'item-editor' }, [
+        H.el('div', { className: 'item-editor-head' }, [numEl, removeBtn]),
+        H.el('div', { className: 'field', style: { marginBottom: '0' } }, [H.el('label', { text: 'Nama produk' }), nameInput, nameErr]),
+        H.el('div', { className: 'item-grid' }, [
+          H.el('div', { className: 'field', style: { marginBottom: '0' } }, [H.el('label', { text: 'Jumlah' }), qtyInput, qtyErr]),
+          H.el('div', { className: 'field', style: { marginBottom: '0' } }, [H.el('label', { text: 'Harga satuan (Rp)' }), priceInput, priceErr])
+        ]),
+        subEl
+      ]);
+      rows.push(obj);
+      itemsStack.appendChild(obj.wrap);
+      recalc();
+    }
+
+    addRow();
+    const saveBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-primary',
+      text: 'Simpan Transaksi',
+      onClick: async () => {
+        if (state.modalBusy) return;
+        alertBox.hidden = true;
+        buyerErr.hidden = true;
+        buyerInput.removeAttribute('aria-invalid');
+        let firstBad = null;
+        const buyer = buyerInput.value.trim();
+        if (!buyer || buyer.length > 100) {
+          buyerInput.setAttribute('aria-invalid', 'true');
+          buyerErr.textContent = 'Nama pembeli wajib diisi.';
+          buyerErr.hidden = false;
+          firstBad = buyerInput;
+        }
+        const itemsPayload = [];
+        rows.forEach((r) => {
+          const prod = r.nameInput.value.trim();
+          if (!prod || prod.length > 100) {
+            r.nameInput.setAttribute('aria-invalid', 'true');
+            r.nameErr.textContent = 'Wajib diisi.';
+            r.nameErr.hidden = false;
+            if (!firstBad) firstBad = r.nameInput;
+          }
+          const q = H.parseQtyInput(r.qtyInput.value);
+          if (!q.valid) {
+            r.qtyInput.setAttribute('aria-invalid', 'true');
+            r.qtyErr.textContent = q.error;
+            r.qtyErr.hidden = false;
+            if (!firstBad) firstBad = r.qtyInput;
+          }
+          const p = H.parseRupiahInput(r.priceInput.value, 0, 100000000);
+          if (!p.valid) {
+            r.priceInput.setAttribute('aria-invalid', 'true');
+            r.priceErr.textContent = p.error;
+            r.priceErr.hidden = false;
+            if (!firstBad) firstBad = r.priceInput;
+          }
+          if (prod && q.valid && p.valid) {
+            itemsPayload.push({ product_name: prod, quantity: q.value, unit_price: p.value });
+          }
+        });
+        if (firstBad) { firstBad.focus(); return; }
+
+        const notesVal = notesInput.value.trim() || null;
+        const sig = JSON.stringify({ buyer, notes: notesVal, items: itemsPayload });
+        if (state.txDraftSig !== sig || !state.txDraftKey) {
+          state.txDraftSig = sig;
+          state.txDraftKey = H.generateUuid();
+        }
+        state.modalBusy = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+        try {
+          const { data, error } = await state.client.rpc('create_transaction', {
+            p_idempotency_key: state.txDraftKey,
+            p_buyer_name: buyer,
+            p_items: itemsPayload,
+            p_notes: notesVal
+          });
+          if (error) {
+            const mapped = H.mapRpcError(error);
+            alertBox.textContent = mapped.message;
+            alertBox.hidden = false;
+            return;
+          }
+          state.txDraftKey = null;
+          state.txDraftSig = null;
+          state.modalBusy = false;
+          showToast('Transaksi ' + data.transaction_number + ' tersimpan.');
+          state.selectedDate = H.todayWib();
+          state.dashWorkerTab = 'all';
+          state.dashPage = 0;
+          switchSection('dash');
+          openDetailModal(data.id);
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus. Tekan simpan lagi — transaksi tidak akan ganda.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Simpan Transaksi';
+        }
+      }
+    });
+
+    openModal(
+      'Catat Transaksi (Admin)',
+      [
+        alertBox,
+        H.el('div', { className: 'field' }, [H.el('label', { for: 'admNewBuyer', text: 'Nama pembeli' }), buyerInput, buyerErr]),
+        itemsStack,
+        H.el('button', { type: 'button', className: 'btn-secondary', style: { width: '100%', marginBottom: '12px' }, text: '+ Tambah Item Lain', onClick: addRow }),
+        H.el('div', { className: 'field' }, [H.el('label', { for: 'admNewNotes', text: 'Catatan (opsional)' }), notesInput])
+      ],
+      [
+        H.el('div', { className: 'total-bar' }, [H.el('span', { className: 'total-bar-label', text: 'Total' }), totalValEl]),
+        saveBtn
+      ]
+    );
+  }
+
+  function openConfirmFullPayModal(tx) {
+    state.payDraftKey = null;
+    state.payDraftSig = null;
+    const rem = Number(tx.remaining_amount);
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Batal', onClick: () => openDetailModal(tx.id) });
+    const okBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-success',
+      text: 'Ya, Lunas',
+      onClick: async () => {
+        if (state.modalBusy) return;
+        const sig = JSON.stringify({ txId: tx.id, amount: rem, note: null });
+        if (state.payDraftSig !== sig || !state.payDraftKey) {
+          state.payDraftSig = sig;
+          state.payDraftKey = H.generateUuid();
+        }
+        state.modalBusy = true;
+        okBtn.disabled = true;
+        backBtn.disabled = true;
+        okBtn.textContent = 'Memproses...';
+        try {
+          const { error } = await state.client.rpc('record_payment', {
+            p_idempotency_key: state.payDraftKey,
+            p_transaction_id: tx.id,
+            p_amount: rem,
+            p_note: null,
+            p_payment_method: 'cash'
+          });
+          if (error) {
+            alertBox.textContent = H.mapRpcError(error).message;
+            alertBox.hidden = false;
+            return;
+          }
+          state.payDraftKey = null;
+          state.payDraftSig = null;
+          state.modalBusy = false;
+          showToast('Transaksi ditandai Lunas.');
+          refreshCurrentSection();
+          openDetailModal(tx.id);
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          okBtn.disabled = false;
+          backBtn.disabled = false;
+          okBtn.textContent = 'Ya, Lunas';
+        }
+      }
+    });
+
+    openModal('Konfirmasi Pelunasan', [
+      alertBox,
+      H.el('div', { className: 'detail-box' }, [
+        H.el('div', { className: 'detail-row' }, [H.el('span', { className: 'info-label', text: 'Nota' }), H.el('span', { className: 'detail-row-val', text: tx.transaction_number })]),
+        H.el('div', { className: 'detail-row' }, [H.el('span', { className: 'info-label', text: 'Pembeli' }), H.el('span', { className: 'detail-row-val', text: tx.buyer_name })]),
+        H.el('div', { className: 'detail-row' }, [H.el('span', { className: 'info-label', text: 'Nominal Lunas' }), H.el('span', { className: 'detail-row-val', style: { color: '#047857' }, text: H.formatRupiah(rem) })])
+      ])
+    ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, okBtn])]);
+  }
+
+  function openInstallmentModal(tx) {
+    state.payDraftKey = null;
+    state.payDraftSig = null;
+    const rem = Number(tx.remaining_amount);
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const amtInput = H.el('input', { id: 'admPayAmt', type: 'text', inputmode: 'numeric', className: 'input', placeholder: 'Nominal bayar' });
+    const amtErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+    const noteInput = H.el('input', { id: 'admPayNote', type: 'text', className: 'input', maxlength: '200', placeholder: 'Opsional' });
+    const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Kembali', onClick: () => openDetailModal(tx.id) });
+    const saveBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-success',
+      text: 'Simpan Bayar',
+      onClick: async () => {
+        if (state.modalBusy) return;
+        alertBox.hidden = true;
+        amtErr.hidden = true;
+        amtInput.removeAttribute('aria-invalid');
+        const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+        if (!parsed.valid) {
+          amtInput.setAttribute('aria-invalid', 'true');
+          amtErr.textContent = parsed.error;
+          amtErr.hidden = false;
+          amtInput.focus();
+          return;
+        }
+        const noteVal = noteInput.value.trim() || null;
+        const sig = JSON.stringify({ txId: tx.id, amount: parsed.value, note: noteVal });
+        if (state.payDraftSig !== sig || !state.payDraftKey) {
+          state.payDraftSig = sig;
+          state.payDraftKey = H.generateUuid();
+        }
+        state.modalBusy = true;
+        saveBtn.disabled = true;
+        backBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+        try {
+          const { error } = await state.client.rpc('record_payment', {
+            p_idempotency_key: state.payDraftKey,
+            p_transaction_id: tx.id,
+            p_amount: parsed.value,
+            p_note: noteVal,
+            p_payment_method: 'cash'
+          });
+          if (error) {
+            alertBox.textContent = H.mapRpcError(error).message;
+            alertBox.hidden = false;
+            return;
+          }
+          state.payDraftKey = null;
+          state.payDraftSig = null;
+          state.modalBusy = false;
+          showToast('Pembayaran tersimpan.');
+          refreshCurrentSection();
+          openDetailModal(tx.id);
+        } catch (_err) {
+          alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
+          alertBox.hidden = false;
+        } finally {
+          state.modalBusy = false;
+          saveBtn.disabled = false;
+          backBtn.disabled = false;
+          saveBtn.textContent = 'Simpan Bayar';
+        }
+      }
+    });
+
+    openModal('Bayar Cicil · ' + tx.transaction_number, [
+      alertBox,
+      H.el('div', { className: 'field' }, [
+        H.el('label', { for: 'admPayAmt', text: 'Nominal (maks. ' + H.formatRupiah(rem) + ')' }),
+        amtInput,
+        amtErr
+      ]),
+      H.el('div', { className: 'field' }, [H.el('label', { for: 'admPayNote', text: 'Catatan (opsional)' }), noteInput])
+    ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, saveBtn])]);
+  }
+
+  // =========================================================================
+  // BIND EVENTS & INIT
+  // =========================================================================
+  function bindEvents() {
+    dom.userAvatar.addEventListener('click', openAccountModal);
+    dom.accountBtn.addEventListener('click', openAccountModal);
+    dom.refreshBtn.addEventListener('click', () => {
+      refreshCurrentSection();
+      showToast('Data disegarkan.');
+    });
+
+    dom.dashPrevDate.addEventListener('click', () => {
+      state.selectedDate = H.shiftDateStr(state.selectedDate, -1);
+      state.dashPage = 0;
+      syncDashControls();
+      loadDashSummary();
+      loadDashList();
+    });
+    dom.dashNextDate.addEventListener('click', () => {
+      const next = H.shiftDateStr(state.selectedDate, 1);
+      if (next > H.todayWib()) return;
+      state.selectedDate = next;
+      state.dashPage = 0;
+      syncDashControls();
+      loadDashSummary();
+      loadDashList();
+    });
+    dom.dashTodayBtn.addEventListener('click', () => {
+      if (state.selectedDate === H.todayWib()) return;
+      state.selectedDate = H.todayWib();
+      state.dashPage = 0;
+      syncDashControls();
+      loadDashSummary();
+      loadDashList();
+    });
+    dom.dashDateInput.addEventListener('change', () => {
+      const val = dom.dashDateInput.value;
+      if (!H.isValidDateStr(val)) {
+        dom.dashDateInput.value = state.selectedDate;
+        return;
+      }
+      state.selectedDate = val > H.todayWib() ? H.todayWib() : val;
+      state.dashPage = 0;
+      syncDashControls();
+      loadDashSummary();
+      loadDashList();
+    });
+
+    dom.dashQuickAdd.addEventListener('click', openNewTransactionModal);
+    dom.dashQuickDebt.addEventListener('click', () => switchSection('debt'));
+    dom.dashQuickExport.addEventListener('click', () => switchSection('report'));
+
+    dom.dashSubtabTx.addEventListener('click', () => {
+      state.dashSubTab = 'transactions';
+      state.dashPage = 0;
+      syncDashControls();
+      loadDashList();
+    });
+    dom.dashSubtabItems.addEventListener('click', () => {
+      state.dashSubTab = 'items';
+      state.dashPage = 0;
+      syncDashControls();
+      loadDashList();
+    });
+
+    dom.dashSearch.addEventListener('input', () => {
+      dom.dashSearchClear.hidden = dom.dashSearch.value.length === 0;
+      clearTimeout(state.dashSearchTimer);
+      state.dashSearchTimer = setTimeout(() => {
+        state.dashSearch = dom.dashSearch.value;
+        state.dashPage = 0;
+        loadDashList();
+      }, 300);
+    });
+    dom.dashSearchClear.addEventListener('click', () => {
+      dom.dashSearch.value = '';
+      dom.dashSearchClear.hidden = true;
+      state.dashSearch = '';
+      state.dashPage = 0;
+      loadDashList();
+    });
+    dom.dashPrevPage.addEventListener('click', () => {
+      if (state.dashPage <= 0) return;
+      state.dashPage -= 1;
+      loadDashList();
+    });
+    dom.dashNextPage.addEventListener('click', () => {
+      if (!state.dashHasNext) return;
+      state.dashPage += 1;
+      loadDashList();
+    });
+
+    dom.debtSearch.addEventListener('input', () => {
+      dom.debtSearchClear.hidden = dom.debtSearch.value.length === 0;
+      clearTimeout(state.debtSearchTimer);
+      state.debtSearchTimer = setTimeout(() => {
+        state.debtSearch = dom.debtSearch.value;
+        state.debtPage = 0;
+        loadDebtSection();
+      }, 300);
+    });
+    dom.debtSearchClear.addEventListener('click', () => {
+      dom.debtSearch.value = '';
+      dom.debtSearchClear.hidden = true;
+      state.debtSearch = '';
+      state.debtPage = 0;
+      loadDebtSection();
+    });
+    dom.debtPrevPage.addEventListener('click', () => {
+      if (state.debtPage <= 0) return;
+      state.debtPage -= 1;
+      loadDebtSection();
+    });
+    dom.debtNextPage.addEventListener('click', () => {
+      if (!state.debtHasNext) return;
+      state.debtPage += 1;
+      loadDebtSection();
+    });
+
+    dom.repPresetMonth.addEventListener('click', () => {
+      state.reportStart = startOfMonthWib(H.todayWib());
+      state.reportEnd = H.todayWib();
+      dom.repStartInput.value = state.reportStart;
+      dom.repEndInput.value = state.reportEnd;
+      loadPeriodReport();
+    });
+    dom.repPreset7.addEventListener('click', () => {
+      state.reportStart = H.shiftDateStr(H.todayWib(), -6);
+      state.reportEnd = H.todayWib();
+      dom.repStartInput.value = state.reportStart;
+      dom.repEndInput.value = state.reportEnd;
+      loadPeriodReport();
+    });
+    dom.repPresetPrev.addEventListener('click', () => {
+      const r = prevMonthRangeWib();
+      state.reportStart = r.start;
+      state.reportEnd = r.end;
+      dom.repStartInput.value = state.reportStart;
+      dom.repEndInput.value = state.reportEnd;
+      loadPeriodReport();
+    });
+    dom.repApplyBtn.addEventListener('click', () => {
+      state.reportStart = dom.repStartInput.value;
+      state.reportEnd = dom.repEndInput.value;
+      loadPeriodReport();
+    });
+    dom.repExportCsvBtn.addEventListener('click', handleExportCsv);
+    dom.repExportJsonBtn.addEventListener('click', handleExportJson);
+
+    dom.auditPrevPage.addEventListener('click', () => {
+      if (state.auditPage <= 0) return;
+      state.auditPage -= 1;
+      loadAuditSection();
+    });
+    dom.auditNextPage.addEventListener('click', () => {
+      if (!state.auditHasNext) return;
+      state.auditPage += 1;
+      loadAuditSection();
+    });
+
+    dom.navDash.addEventListener('click', () => switchSection('dash'));
+    dom.navDebt.addEventListener('click', () => switchSection('debt'));
+    dom.navReport.addEventListener('click', () => switchSection('report'));
+    dom.navWorkers.addEventListener('click', () => switchSection('workers'));
+    dom.navAudit.addEventListener('click', () => switchSection('audit'));
+
+    dom.modalClose.addEventListener('click', () => closeModal());
+    dom.modalBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.modalBackdrop) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !dom.modalBackdrop.hidden) closeModal();
+    });
+  }
+
+  function cacheDom() {
+    const g = (id) => document.getElementById(id);
+    dom = {
+      userAvatar: g('userAvatar'),
+      userName: g('userName'),
+      refreshBtn: g('refreshBtn'),
+      accountBtn: g('accountBtn'),
+      secDash: g('secDash'),
+      secDebt: g('secDebt'),
+      secReport: g('secReport'),
+      secWorkers: g('secWorkers'),
+      secAudit: g('secAudit'),
+      dashTabs: g('dashTabs'),
+      dashPrevDate: g('dashPrevDate'),
+      dashDateInput: g('dashDateInput'),
+      dashNextDate: g('dashNextDate'),
+      dashTodayBtn: g('dashTodayBtn'),
+      dashBanner: g('dashBanner'),
+      dashSummaryCard: g('dashSummaryCard'),
+      dashChartCard: g('dashChartCard'),
+      dashQuickAdd: g('dashQuickAdd'),
+      dashQuickDebt: g('dashQuickDebt'),
+      dashQuickExport: g('dashQuickExport'),
+      dashSubtabTx: g('dashSubtabTx'),
+      dashSubtabItems: g('dashSubtabItems'),
+      dashToolbar: g('dashToolbar'),
+      dashSearch: g('dashSearch'),
+      dashSearchClear: g('dashSearchClear'),
+      dashFilterChips: g('dashFilterChips'),
+      dashList: g('dashList'),
+      dashPager: g('dashPager'),
+      dashPrevPage: g('dashPrevPage'),
+      dashPagerInfo: g('dashPagerInfo'),
+      dashNextPage: g('dashNextPage'),
+      debtSummaryCard: g('debtSummaryCard'),
+      debtSearch: g('debtSearch'),
+      debtSearchClear: g('debtSearchClear'),
+      debtFilterChips: g('debtFilterChips'),
+      debtList: g('debtList'),
+      debtPager: g('debtPager'),
+      debtPrevPage: g('debtPrevPage'),
+      debtPagerInfo: g('debtPagerInfo'),
+      debtNextPage: g('debtNextPage'),
+      repPresetMonth: g('repPresetMonth'),
+      repPreset7: g('repPreset7'),
+      repPresetPrev: g('repPresetPrev'),
+      repStartInput: g('repStartInput'),
+      repEndInput: g('repEndInput'),
+      repApplyBtn: g('repApplyBtn'),
+      repSummaryCard: g('repSummaryCard'),
+      repExportCsvBtn: g('repExportCsvBtn'),
+      repExportJsonBtn: g('repExportJsonBtn'),
+      repExportStatus: g('repExportStatus'),
+      repDailyCard: g('repDailyCard'),
+      workersList: g('workersList'),
+      auditFilterChips: g('auditFilterChips'),
+      auditList: g('auditList'),
+      auditPager: g('auditPager'),
+      auditPrevPage: g('auditPrevPage'),
+      auditPagerInfo: g('auditPagerInfo'),
+      auditNextPage: g('auditNextPage'),
+      navDash: g('navDash'),
+      navDebt: g('navDebt'),
+      navDebtDot: g('navDebtDot'),
+      navReport: g('navReport'),
+      navWorkers: g('navWorkers'),
+      navAudit: g('navAudit'),
+      modalBackdrop: g('modalBackdrop'),
+      modalTitle: g('modalTitle'),
+      modalClose: g('modalClose'),
+      modalBody: g('modalBody'),
+      modalFooter: g('modalFooter'),
+      menuDatalist: g('menuSuggestions'),
+      toast: g('toast')
+    };
+  }
+
+  global.BKAdmin = {
+    async start({ client, user, profile }) {
+      cacheDom();
+      state.client = client;
+      state.user = user;
+      state.me = profile;
+
+      updateHeaderIdentity();
+      updateDatalist();
+      bindEvents();
+
+      try {
+        await loadProfiles();
+      } catch (_err) {
+        state.profiles = [profile];
+        state.profilesById.set(profile.id, profile);
+        renderDashTabs();
+        showToast('Daftar profil gagal dimuat sebagian.');
+      }
+
+      switchSection('dash');
+    }
+  };
+})(window);
