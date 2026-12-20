@@ -11,11 +11,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/style.css?v=1.1.0">
+  <link rel="stylesheet" href="../assets/css/style.css?v=1.2.0">
+  <link rel="stylesheet" href="../assets/css/worker.css?v=1.2.0">
 </head>
-<body>
-  <main class="page-app">
-    <div class="shell">
+<body class="worker-body">
+  <main class="worker-page">
+    <div class="worker-shell">
 
       <section id="loadingState" class="card state-card" aria-live="polite">
         <div class="card-title">Memeriksa sesi...</div>
@@ -29,81 +30,193 @@
       </section>
 
       <div id="appContent" hidden>
-        <header class="app-topbar">
+
+        <!-- Header -->
+        <header class="worker-topbar">
           <div class="user-chip">
             <div id="userAvatar" class="avatar" aria-hidden="true">BK</div>
             <div>
               <div id="userName" class="user-name">Pekerja</div>
-              <div class="user-sub">Pembukuan Bilal Kopi</div>
+              <div class="user-sub">Bilal Kopi · Shift Harian</div>
             </div>
           </div>
-          <button id="logoutBtn" class="btn-danger-outline btn-compact" type="button">Keluar</button>
+          <div class="topbar-actions">
+            <button id="refreshBtn" class="icon-btn" type="button" aria-label="Segarkan data">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"/>
+                <polyline points="1 20 1 14 7 14"/>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+              </svg>
+            </button>
+          </div>
         </header>
 
-        <section class="hero-card">
-          <div class="brand-row">
-            <div>
-              <div class="brand-sub">Area Pekerja</div>
-              <div class="brand-name">Login Berhasil</div>
-            </div>
-          </div>
-          <p class="hero-desc">
-            Akses akun dan warna identitas kamu sudah terhubung ke database Supabase.
-          </p>
-        </section>
+        <!-- Tab Switcher Pekerja -->
+        <nav id="workerTabs" class="worker-tabs" aria-label="Pilih tampilan catatan"></nav>
 
-        <section class="card" aria-label="Informasi sesi">
-          <div class="card-title">Status Akun</div>
-          <div class="info-list">
-            <div class="info-row">
-              <span class="info-label">Peran</span>
-              <span id="userRole" class="info-value">-</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Email</span>
-              <span id="userEmail" class="info-value">-</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Warna identitas</span>
-              <span class="info-value">
-                <span id="colorDot" class="color-dot" aria-hidden="true"></span>
-                <span id="colorText">-</span>
-              </span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Status</span>
-              <span class="pill ok">Aktif</span>
-            </div>
+        <!-- Pemilih Tanggal (WIB) -->
+        <div id="dateBar" class="date-bar">
+          <button id="prevDateBtn" class="date-nav-btn" type="button" aria-label="Hari sebelumnya">‹</button>
+          <div class="date-input-wrap">
+            <input id="dateInput" class="date-input" type="date" aria-label="Pilih tanggal transaksi">
           </div>
-          <p class="card-desc" style="margin-top: 14px;">
-            Tahap berikutnya: tab switcher (Saya / rekan / Belum Lunas), form tambah transaksi multi-item, bayar cicil, dan rekap harian.
-          </p>
-        </section>
+          <button id="nextDateBtn" class="date-nav-btn" type="button" aria-label="Hari berikutnya">›</button>
+          <button id="todayBtn" class="date-today-btn" type="button">Hari ini</button>
+        </div>
+
+        <!-- Peringatan saat melihat catatan rekan -->
+        <div id="viewBanner" class="view-banner" role="note" hidden></div>
+
+        <!-- Kartu Ringkasan Saldo / Penjualan -->
+        <section id="summaryCard" class="summary-card" aria-live="polite"></section>
+
+        <!-- Aksi Cepat -->
+        <div class="quick-grid">
+          <button id="quickAddBtn" class="quick-btn" type="button">
+            <span class="quick-ico indigo" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </span>
+            <span class="quick-text">Catat</span>
+          </button>
+          <button id="quickDebtBtn" class="quick-btn" type="button">
+            <span class="quick-ico rose" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="8" y1="13" x2="16" y2="13"/>
+                <line x1="8" y1="17" x2="12" y2="17"/>
+              </svg>
+            </span>
+            <span class="quick-text">Piutang</span>
+          </button>
+          <button id="quickItemsBtn" class="quick-btn" type="button">
+            <span class="quick-ico emerald" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8" y1="6" x2="21" y2="6"/>
+                <line x1="8" y1="12" x2="21" y2="12"/>
+                <line x1="8" y1="18" x2="21" y2="18"/>
+                <line x1="3" y1="6" x2="3.01" y2="6"/>
+                <line x1="3" y1="12" x2="3.01" y2="12"/>
+                <line x1="3" y1="18" x2="3.01" y2="18"/>
+              </svg>
+            </span>
+            <span class="quick-text">Rekap Item</span>
+          </button>
+        </div>
+
+        <!-- Sub-tab Transaksi vs Rekap Terjual -->
+        <div id="subtabs" class="subtabs" role="tablist">
+          <button id="subtabTx" class="subtab is-active" type="button" role="tab" aria-selected="true">Transaksi</button>
+          <button id="subtabItems" class="subtab" type="button" role="tab" aria-selected="false">Rekap Terjual</button>
+        </div>
+
+        <!-- Pencarian & Filter -->
+        <div id="toolbar" class="toolbar">
+          <div class="search-wrap">
+            <input
+              id="searchInput"
+              class="search-input"
+              type="search"
+              placeholder="Cari nama pembeli atau nomor nota..."
+              aria-label="Cari transaksi"
+              autocomplete="off"
+            >
+            <button id="searchClear" class="search-clear" type="button" aria-label="Hapus pencarian" hidden>×</button>
+          </div>
+          <div id="filterChips" class="filter-chips" role="group" aria-label="Filter status transaksi"></div>
+        </div>
+
+        <!-- Daftar Transaksi / Rekap Item -->
+        <section id="listContainer" aria-live="polite"></section>
+
+        <!-- Pagination -->
+        <nav id="pager" class="pager" aria-label="Navigasi halaman" hidden>
+          <button id="prevPageBtn" class="btn-secondary btn-compact" type="button">Sebelumnya</button>
+          <span id="pagerInfo" class="pager-info">Halaman 1</span>
+          <button id="nextPageBtn" class="btn-secondary btn-compact" type="button">Berikutnya</button>
+        </nav>
+
+        <!-- Bottom Navigation -->
+        <nav class="bottom-nav" aria-label="Navigasi bawah">
+          <button id="navMe" class="nav-btn is-active" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
+            </svg>
+            <span class="nav-label">Saya</span>
+          </button>
+
+          <button id="navDebt" class="nav-btn" type="button">
+            <span id="navDebtDot" class="nav-dot" hidden></span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="6" width="20" height="14" rx="3"/>
+              <path d="M16 13h3"/>
+            </svg>
+            <span class="nav-label">Piutang</span>
+          </button>
+
+          <button id="navFab" class="fab-btn" type="button" aria-label="Tambah transaksi baru">
+            <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+          </button>
+
+          <button id="navItems" class="nav-btn" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="6" y1="20" x2="6" y2="12"/>
+              <line x1="12" y1="20" x2="12" y2="6"/>
+              <line x1="18" y1="20" x2="18" y2="14"/>
+            </svg>
+            <span class="nav-label">Rekap</span>
+          </button>
+
+          <button id="navAccount" class="nav-btn" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 21a8 8 0 0 1 16 0"/>
+            </svg>
+            <span class="nav-label">Akun</span>
+          </button>
+        </nav>
+
       </div>
-
     </div>
   </main>
 
+  <!-- Modal Bottom Sheet -->
+  <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modalTitle" class="modal-title">Modal</h2>
+        <button id="modalClose" class="modal-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer-sticky" hidden></div>
+    </div>
+  </div>
+
+  <!-- Saran nama menu otomatis (datalist ringan) -->
+  <datalist id="menuSuggestions"></datalist>
+
+  <!-- Toast notifikasi ringan -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="../assets/js/config.js?v=1.1.0"></script>
-  <script src="../assets/js/auth.js?v=1.1.0"></script>
+  <script src="../assets/js/config.js?v=1.2.0"></script>
+  <script src="../assets/js/helpers.js?v=1.2.0"></script>
+  <script src="../assets/js/auth.js?v=1.2.0"></script>
+  <script src="../assets/js/worker.js?v=1.2.0"></script>
   <script>
     window.BKAuth.initProtectedPage({
       requiredRole: 'worker',
       loginUrl: '../index.html',
       workerUrl: './index.html',
       adminUrl: '../admin/index.html',
-      onReady: function ({ user, profile }) {
-        const color = window.BKAuth.safeBadgeColor(profile.badge_color);
-        const avatar = document.getElementById('userAvatar');
-        avatar.style.backgroundColor = color;
-        avatar.textContent = window.BKAuth.getInitials(profile.full_name);
-
-        document.getElementById('userName').textContent = profile.full_name;
-        document.getElementById('userRole').textContent = window.BKAuth.roleLabel(profile.role);
-        document.getElementById('userEmail').textContent = user.email || '-';
-        document.getElementById('colorDot').style.backgroundColor = color;
-        document.getElementById('colorText').textContent = color;
+      onReady: function (ctx) {
+        return window.BKWorker.start(ctx);
       }
     });
   </script>
