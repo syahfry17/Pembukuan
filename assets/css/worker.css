@@ -1181,3 +1181,74 @@ body.worker-body {
     max-height: 88dvh;
   }
 }
+
+/* === Tahap 2: Metode bayar, tanda lintas shift, dan piutang >= 30 hari === */
+.pay-method-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pay-method-btn {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay-method-btn.is-active {
+  border-color: #4338CA;
+  background: #EEF2FF;
+  color: #312E81;
+}
+
+.pay-method-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.tx-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.meta-pill--cross {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+
+.meta-pill--method {
+  background: #EEF2FF;
+  color: #3730A3;
+  border: 1px solid #C7D2FE;
+}
+
+.meta-pill--overdue {
+  background: #FFE4E6;
+  color: #BE123C;
+  border: 1px solid #FECDD3;
+}
+
+.tx-card.tx-card--overdue {
+  background: #FFF1F2;
+  border-color: #FDA4AF;
+}
