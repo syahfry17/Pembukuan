@@ -422,7 +422,8 @@
           H.el('span', { className: 'sc-stat-label', text: 'Piutang Nota Hari Ini' }),
           H.el('span', { className: 'sc-stat-val', text: displayMoney(data.receivable_today) })
         ])
-      ])
+      ]),
+      buildMethodBreakdownNode(state.lastMethodBreakdown)
     ];
 
     const unpaidAll = Number(data.unpaid_count_all_time || 0);
@@ -469,7 +470,7 @@
       }),
       H.el('div', { className: 'sc-stats' }, [
         H.el('div', { className: 'sc-stat' }, [
-          H.el('span', { className: 'sc-stat-label', text: 'Uang Diterima (Setoran)' }),
+          H.el('span', { className: 'sc-stat-label', text: 'Total Uang Masuk' }),
           H.el('span', { className: 'sc-stat-val', text: displayMoney(data.cash_received_total) })
         ]),
         H.el('div', { className: 'sc-stat-sep', 'aria-hidden': 'true' }),
@@ -477,7 +478,8 @@
           H.el('span', { className: 'sc-stat-label', text: 'Piutang Hari Ini' }),
           H.el('span', { className: 'sc-stat-val', text: displayMoney(data.receivable_day) })
         ])
-      ])
+      ]),
+      buildMethodBreakdownNode(state.lastMethodBreakdown)
     ];
 
     if (Number(data.cash_from_other_notes || 0) > 0 && Array.isArray(data.cross_worker_breakdown)) {
@@ -628,6 +630,49 @@
     );
   }
 
+
+  async function fetchPaymentMethodBreakdown(client, dateStr, workerId) {
+    try {
+      const bounds = H.wibDayBounds(dateStr);
+      let q = client
+        .from('transaction_payments')
+        .select('amount, payment_method')
+        .eq('status', 'valid')
+        .gte('received_at', bounds.start)
+        .lt('received_at', bounds.end);
+      if (workerId && workerId !== 'all') {
+        q = q.eq('received_by', workerId);
+      }
+      const { data, error } = await q;
+      if (error || !Array.isArray(data)) {
+        return { cash: 0, qris: 0, transfer: 0, ok: false };
+      }
+      const res = { cash: 0, qris: 0, transfer: 0, ok: true };
+      data.forEach((p) => {
+        const amt = Number(p.amount || 0);
+        const m = String(p.payment_method || 'cash').toLowerCase();
+        if (m === 'qris') res.qris += amt;
+        else if (m === 'transfer') res.transfer += amt;
+        else res.cash += amt;
+      });
+      return res;
+    } catch (_e) {
+      return { cash: 0, qris: 0, transfer: 0, ok: false };
+    }
+  }
+
+  function buildMethodBreakdownNode(mb) {
+    if (!mb || !mb.ok) return null;
+    return H.el('div', {
+      className: 'sc-sub',
+      style: { marginTop: '8px', lineHeight: '1.5' },
+      text:
+        'Setoran Tunai (Laci): ' + displayMoney(mb.cash) +
+        ' · QRIS: ' + displayMoney(mb.qris) +
+        ' · Transfer: ' + displayMoney(mb.transfer)
+    });
+  }
+
   async function loadDashSummary() {
     const token = ++state.dashSummaryToken;
     const isAll = state.dashWorkerTab === 'all';
@@ -658,6 +703,8 @@
         }
         state.openDebtCount = Number(data.unpaid_count_all_time || 0);
         dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+        state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, 'all');
+        if (token !== state.dashSummaryToken) return;
         renderAdminSummaryCard(data);
       } catch (_err) {
         if (token !== state.dashSummaryToken) return;
@@ -691,6 +738,8 @@
         renderSummaryError(dom.dashSummaryCard, target.full_name.toUpperCase(), mapped.message, theme, loadDashSummary);
         return;
       }
+      state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, target.id);
+      if (token !== state.dashSummaryToken) return;
       renderWorkerTabSummaryCard(data);
     } catch (_err) {
       if (token !== state.dashSummaryToken) return;
