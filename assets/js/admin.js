@@ -3082,11 +3082,10 @@
           activeAmount = parsed.value;
           amtDisplay.textContent = H.formatRupiah(parsed.value);
           previewBox.removeAttribute('hidden');
-          previewBox.removeAttribute('hidden');
           previewBox.hidden = false;
-          previewBox.style.display = 'block';
-          previewBox.style.display = 'block';
+          previewBox.style.setProperty('display', 'block', 'important');
           saveBtn.disabled = false;
+          previewBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } catch (err) {
           hidePreview();
           alertBox.textContent = err && err.message ? err.message : 'Gagal membuat barcode QRIS.';
