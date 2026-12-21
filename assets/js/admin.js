@@ -3080,7 +3080,9 @@
           global.BKQris.renderQrToCanvas(canvas, payload, 240);
           activeAmount = parsed.value;
           amtDisplay.textContent = H.formatRupiah(parsed.value);
+          previewBox.removeAttribute('hidden');
           previewBox.hidden = false;
+          previewBox.style.display = 'block';
           saveBtn.disabled = false;
         } catch (err) {
           hidePreview();
