@@ -3058,15 +3058,9 @@
       onClick: () => {
         amtErr.hidden = true;
         alertBox.hidden = true;
-        const parsed = H.parsePositiveInteger(amtInput.value);
-        if (!parsed.ok) {
-          amtErr.textContent = parsed.message;
-          amtErr.hidden = false;
-          hidePreview();
-          return;
-        }
-        if (parsed.value > rem) {
-          amtErr.textContent = 'Nominal melebihi sisa tagihan (' + H.formatRupiah(rem) + ').';
+        const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+        if (!parsed.valid) {
+          amtErr.textContent = parsed.error;
           amtErr.hidden = false;
           hidePreview();
           return;
@@ -3082,10 +3076,11 @@
           activeAmount = parsed.value;
           amtDisplay.textContent = H.formatRupiah(parsed.value);
           previewBox.removeAttribute('hidden');
+          previewBox.removeAttribute('hidden');
           previewBox.hidden = false;
-          previewBox.style.setProperty('display', 'block', 'important');
+          previewBox.style.display = 'block';
+          previewBox.style.display = 'block';
           saveBtn.disabled = false;
-          previewBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } catch (err) {
           hidePreview();
           alertBox.textContent = err && err.message ? err.message : 'Gagal membuat barcode QRIS.';
