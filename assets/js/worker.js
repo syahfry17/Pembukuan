@@ -301,19 +301,25 @@
 
   function renderSummaryError(label, message, themeClass) {
     setSummaryTheme(themeClass);
-    dom.summaryCard.replaceChildren(
-      H.el('div', { className: 'sc-top' }, [
-        H.el('span', { className: 'sc-label', text: label })
-      ]),
-      H.el('div', { className: 'sc-error-row' }, [
-        H.el('div', { className: 'sc-sub', style: { marginBottom: '0' }, text: message }),
+    const isForbidden = String(message || '').toLowerCase().includes('ringkasan milik sendiri');
+    const rowChildren = [
+      H.el('div', { className: 'sc-sub', style: { marginBottom: '0' }, text: message })
+    ];
+    if (!isForbidden) {
+      rowChildren.push(
         H.el('button', {
           type: 'button',
           className: 'sc-retry-btn',
           text: 'Coba lagi',
           onClick: loadSummarySection
         })
-      ])
+      );
+    }
+    dom.summaryCard.replaceChildren(
+      H.el('div', { className: 'sc-top' }, [
+        H.el('span', { className: 'sc-label', text: label })
+      ]),
+      H.el('div', { className: 'sc-error-row' }, rowChildren)
     );
   }
 
