@@ -1758,7 +1758,7 @@
               ]),
               H.el('div', {
                 className: 'tx-meta',
-                text: 'Pelaku: ' + getUserName(log.actor_id) + ' · Entitas: ' + log.entity_type
+                text: 'Pelaku: ' + getUserName(log.actor_id) + ' · Entitas: ' + formatAuditEntity(log.entity_type)
               }),
               log.reason
                 ? H.el('div', { className: 'audit-reason', text: 'Alasan: ' + log.reason })
@@ -1782,6 +1782,88 @@
     }
   }
 
+  function formatAuditEntity(entity) {
+    const map = {
+      profile: 'Profil',
+      transaction: 'Transaksi',
+      transaction_payment: 'Pembayaran'
+    };
+    return map[entity] || entity || '-';
+  }
+
+  function formatAuditFieldLabel(key) {
+    const map = {
+      full_name: 'Nama',
+      role: 'Peran',
+      is_active: 'Status Aktif',
+      badge_color: 'Warna Identitas',
+      buyer_name: 'Pembeli',
+      total_amount: 'Total Tagihan',
+      paid_amount: 'Sudah Dibayar',
+      remaining_amount: 'Sisa Tagihan',
+      payment_status: 'Status Nota',
+      payment_method: 'Metode Bayar',
+      amount: 'Nominal',
+      status: 'Status',
+      note: 'Catatan',
+      notes: 'Catatan',
+      void_reason: 'Alasan Void',
+      cancel_reason: 'Alasan Batal',
+      version: 'Versi Nota'
+    };
+    return map[key] || key;
+  }
+
+  function formatAuditVal(key, val) {
+    if (val === null || val === undefined || val === '') return '-';
+    if (typeof val === 'boolean') return val ? 'Ya' : 'Tidak';
+    if (['total_amount', 'paid_amount', 'remaining_amount', 'amount'].includes(key)) {
+      const num = Number(val);
+      if (Number.isFinite(num)) return H.formatRupiah(num);
+    }
+    if (key === 'payment_method') {
+      const m = { cash: 'Tunai', qris: 'QRIS', transfer: 'Transfer' };
+      return m[val] || String(val);
+    }
+    if (key === 'payment_status') {
+      const s = { unpaid: 'Belum Lunas', partial: 'Cicilan', paid: 'Lunas', cancelled: 'Batal' };
+      return s[val] || String(val);
+    }
+    if (key === 'role') {
+      return val === 'super_admin' ? 'Super Admin' : (val === 'worker' ? 'Pekerja' : String(val));
+    }
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  }
+
+  function buildAuditDiffBox(oldData, newData) {
+    if (!oldData && !newData) return null;
+    const oldObj = (oldData && typeof oldData === 'object') ? oldData : {};
+    const newObj = (newData && typeof newData === 'object') ? newData : {};
+    const skip = new Set(['id', 'created_at', 'updated_at']);
+    const keys = Array.from(new Set([...Object.keys(oldObj), ...Object.keys(newObj)]));
+    const rows = [];
+
+    keys.forEach((k) => {
+      if (skip.has(k)) return;
+      const before = oldObj[k];
+      const after = newObj[k];
+      if (oldData && newData && JSON.stringify(before) === JSON.stringify(after)) return;
+      const textVal = (oldData && newData)
+        ? formatAuditVal(k, before) + ' → ' + formatAuditVal(k, after)
+        : formatAuditVal(k, newData ? after : before);
+      rows.push(
+        H.el('div', { className: 'detail-row' }, [
+          H.el('span', { className: 'info-label', text: formatAuditFieldLabel(k) }),
+          H.el('span', { className: 'detail-row-val', style: { textAlign: 'right' }, text: textVal })
+        ])
+      );
+    });
+
+    if (rows.length === 0) return null;
+    return H.el('div', { className: 'detail-box', style: { marginTop: '12px' } }, rows);
+  }
+
   function openAuditDetailModal(log) {
     const body = [
       H.el('div', { className: 'detail-box' }, [
@@ -1799,7 +1881,7 @@
         ]),
         H.el('div', { className: 'detail-row' }, [
           H.el('span', { className: 'info-label', text: 'Entitas' }),
-          H.el('span', { className: 'detail-row-val', text: log.entity_type })
+          H.el('span', { className: 'detail-row-val', text: formatAuditEntity(log.entity_type) })
         ]),
         log.reason
           ? H.el('div', { className: 'detail-row' }, [
@@ -1810,13 +1892,28 @@
       ])
     ];
 
-    if (log.old_data) {
-      body.push(H.el('div', { className: 'detail-section-title', text: 'Data Sebelum' }));
-      body.push(H.el('pre', { className: 'json-pre', text: JSON.stringify(log.old_data, null, 2) }));
+    const diffBox = buildAuditDiffBox(log.old_data, log.new_data);
+    if (diffBox) {
+      body.push(H.el('div', { className: 'detail-section-title', text: 'Ringkasan Perubahan' }));
+      body.push(diffBox);
     }
-    if (log.new_data) {
-      body.push(H.el('div', { className: 'detail-section-title', text: 'Data Sesudah' }));
-      body.push(H.el('pre', { className: 'json-pre', text: JSON.stringify(log.new_data, null, 2) }));
+
+    if (log.old_data || log.new_data) {
+      const rawNodes = [
+        H.el('summary', {
+          style: { cursor: 'pointer', fontSize: '13px', fontWeight: '700', color: '#475569', padding: '6px 0' },
+          text: 'Lihat data teknis (JSON)'
+        })
+      ];
+      if (log.old_data) {
+        rawNodes.push(H.el('div', { className: 'detail-section-title', text: 'Data Sebelum' }));
+        rawNodes.push(H.el('pre', { className: 'json-pre', text: JSON.stringify(log.old_data, null, 2) }));
+      }
+      if (log.new_data) {
+        rawNodes.push(H.el('div', { className: 'detail-section-title', text: 'Data Sesudah' }));
+        rawNodes.push(H.el('pre', { className: 'json-pre', text: JSON.stringify(log.new_data, null, 2) }));
+      }
+      body.push(H.el('details', { style: { marginTop: '12px' } }, rawNodes));
     }
 
     openModal('Detail Jejak Audit', body, [

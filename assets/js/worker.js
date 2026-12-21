@@ -1217,7 +1217,7 @@
         ]),
         H.el('p', {
           className: 'hint-text',
-          text: 'Transaksi baru disimpan dengan status awal Belum Lunas. Jika pembeli langsung bayar, lanjut tekan "Catat Pembayaran" di layar berikutnya.'
+          text: 'Transaksi baru disimpan dengan status awal Belum Lunas. Jika pembeli langsung bayar, lanjut tekan "QRIS", "Bayar Cicil", atau "Tandai Lunas" di layar berikutnya.'
         })
       ],
       [
