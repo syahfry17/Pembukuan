@@ -2715,7 +2715,7 @@
         H.el('p', {
           className: 'hint-text',
           style: { marginTop: '12px' },
-          text: 'Untuk koreksi transaksi, pembatalan, atau reset kata sandi, hubungi Super Admin Bilal Kopi.'
+          text: 'Untuk koreksi transaksi, pembatalan, atau reset kata sandi, hubungi Super Admin Nama Baru.'
         })
       ],
       [logoutModalBtn]
