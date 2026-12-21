@@ -3,7 +3,7 @@
 
   // Tempel teks QRIS statis milik toko di dalam tanda kutip tunggal di bawah ini.
   // Proses konversi berjalan 100% lokal di browser HP (tidak dikirim ke server luar).
-  const STATIC_QRIS = '';
+  const STATIC_QRIS = '00020101021126570011ID.DANA.WWW011893600915303821071502090382107150303UMI51440014ID.CO.QRIS.WWW0215ID10266693790950303UMI5204549953033605802ID5917UD Bilal, Sembako6011Labuhanbatu6105214626304A55D';
 
   function crc16Ccitt(str) {
     let crc = 0xffff;
