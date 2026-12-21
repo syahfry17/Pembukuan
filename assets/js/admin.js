@@ -6,69 +6,10 @@
   const PAGE_SIZE = 20;
   const HIDE_KEY = 'bk_hide_amounts';
 
-  const ADMIN_GAS_URL = 'https://script.google.com/macros/s/AKfycbzc6jr3sHW-jUIgqXMvaX_YjnKB3m4S8Ed0V5xwUIfvB88uzD4t_ZzIwA_N0vBYNCTv/exec';
+  const ADMIN_GAS_URL = ''; // GAS dihapus: kelola akun/sandi via Supabase Dashboard
 
-  async function callAdminGas(payload) {
-    let token = '';
-
-    const authSources = [
-      (typeof state !== 'undefined' && state.client && state.client.auth),
-      (A && A.client && A.client.auth),
-      (A && A.supabase && A.supabase.auth),
-      (A && A.auth),
-      (global.supabase && global.supabase.auth)
-    ].filter(Boolean);
-
-    for (const auth of authSources) {
-      try {
-        if (typeof auth.getSession === 'function') {
-          const res = await auth.getSession();
-          token = (res && res.data && res.data.session && res.data.session.access_token) || '';
-          if (token) break;
-        }
-      } catch (_e) {}
-    }
-
-    if (!token && A && typeof A.getSession === 'function') {
-      try {
-        const s = await A.getSession();
-        token = (s && (s.access_token || (s.session && s.session.access_token))) || '';
-      } catch (_e) {}
-    }
-
-    if (!token) {
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k) continue;
-          const raw = localStorage.getItem(k);
-          if (!raw || raw.indexOf('access_token') === -1) continue;
-          const parsed = JSON.parse(raw);
-          token =
-            (parsed && parsed.access_token) ||
-            (parsed && parsed.session && parsed.session.access_token) ||
-            (parsed && parsed.currentSession && parsed.currentSession.access_token) ||
-            '';
-          if (token) break;
-        }
-      } catch (_e) {}
-    }
-
-    if (!token) {
-      throw new Error('Sesi login Owner tidak ditemukan.');
-    }
-
-    const res = await fetch(ADMIN_GAS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({ token: token }, payload))
-    });
-
-    const data = await res.json();
-    if (!data.ok) {
-      throw new Error(data.error || 'Permintaan admin gagal.');
-    }
-    return data;
+  async function callAdminGas(_payload) {
+    throw new Error('Backend GAS telah dihapus. Kelola akun & sandi via Supabase Dashboard.');
   }
 
   // Palet warna persis sesuai validasi admin_update_profile di PostgreSQL
@@ -1927,38 +1868,16 @@
   // =========================================================================
   // 4. KELOLA PEKERJA & PROFIL
   // =========================================================================
-  async function handleCreateWorkerGas({ email, password, fullName, badgeColor }) {
-    const res = await callAdminGas({
-      action: 'create_worker',
-      email: String(email || '').trim().toLowerCase(),
-      password: String(password || ''),
-      full_name: String(fullName || '').trim(),
-      badge_color: badgeColor || '#0EA5E9'
-    });
-    if (typeof loadWorkersSection === 'function') {
-      await loadWorkersSection();
-    }
-    return res;
+  async function handleCreateWorkerGas() {
+    throw new Error('Pembuatan akun pekerja dilakukan melalui Supabase Dashboard.');
   }
 
-  async function handleResetWorkerPasswordGas(userId, newPassword) {
-    return await callAdminGas({
-      action: 'reset_password',
-      user_id: userId,
-      new_password: String(newPassword || '')
-    });
+  async function handleResetWorkerPasswordGas() {
+    throw new Error('Reset sandi pekerja dilakukan melalui Supabase Dashboard.');
   }
 
-  async function handleSetWorkerStatusGas(userId, isActive) {
-    const res = await callAdminGas({
-      action: 'set_status',
-      user_id: userId,
-      is_active: Boolean(isActive)
-    });
-    if (typeof loadWorkersSection === 'function') {
-      await loadWorkersSection();
-    }
-    return res;
+  async function handleSetWorkerStatusGas() {
+    throw new Error('Perubahan status pekerja dilakukan melalui Supabase Dashboard.');
   }
 
   async function loadWorkersSection() {
