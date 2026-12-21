@@ -3156,15 +3156,107 @@
     }
   }
 
-  function openInstallmentModal(tx) {
+    function openInstallmentModal(tx) {
     state.payDraftKey = null;
     state.payDraftSig = null;
+    let qrisReadyAmount = null;
+
     const rem = Number(tx.remaining_amount);
     const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
-    const methodSel = createMethodSelector('cash', () => { alertBox.hidden = true; });
     const amtInput = H.el('input', { id: 'admPayAmt', type: 'text', inputmode: 'numeric', className: 'input', placeholder: 'Nominal bayar' });
     const amtErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
     const noteInput = H.el('input', { id: 'admPayNote', type: 'text', className: 'input', maxlength: '200', placeholder: 'Opsional' });
+
+    const canvas = H.el('canvas', { className: 'qris-canvas', 'aria-label': 'Kode QRIS pembayaran cicilan' });
+    const amtDisplay = H.el('div', { className: 'qris-amount', text: '' });
+    const previewBox = H.el('div', { className: 'qris-preview', hidden: true }, [
+      H.el('div', { className: 'qris-label', text: 'Scan QRIS ini sesuai nominal' }),
+      amtDisplay,
+      canvas,
+      H.el('div', {
+        className: 'alert is-info',
+        style: { marginTop: '10px', marginBottom: '0', textAlign: 'left' },
+        text: 'Pastikan notifikasi dana masuk benar-benar terlihat sebelum menekan "Simpan Bayar".'
+      })
+    ]);
+
+    function hideQrisPreview() {
+      qrisReadyAmount = null;
+      previewBox.hidden = true;
+      previewBox.style.display = 'none';
+    }
+
+    const showQrisBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-qris',
+      style: { width: '100%' },
+      text: 'Tampilkan QRIS',
+      onClick: () => {
+        if (state.modalBusy) return;
+        alertBox.hidden = true;
+        amtErr.hidden = true;
+        amtInput.removeAttribute('aria-invalid');
+        const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+        if (!parsed.valid) {
+          amtInput.setAttribute('aria-invalid', 'true');
+          amtErr.textContent = parsed.error;
+          amtErr.hidden = false;
+          hideQrisPreview();
+          amtInput.focus();
+          return;
+        }
+        if (!global.BKQris || typeof global.BKQris.buildDynamicQris !== 'function') {
+          alertBox.textContent = 'Modul QRIS belum termuat. Muat ulang halaman.';
+          alertBox.hidden = false;
+          hideQrisPreview();
+          return;
+        }
+        try {
+          const payload = global.BKQris.buildDynamicQris(parsed.value);
+          global.BKQris.renderQrToCanvas(canvas, payload, 240);
+          qrisReadyAmount = parsed.value;
+          amtDisplay.textContent = H.formatRupiah(parsed.value);
+          previewBox.removeAttribute('hidden');
+          previewBox.hidden = false;
+          previewBox.style.setProperty('display', 'block', 'important');
+          previewBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (err) {
+          hideQrisPreview();
+          alertBox.textContent = err && err.message ? err.message : 'Gagal membuat barcode QRIS.';
+          alertBox.hidden = false;
+        }
+      }
+    });
+
+    const qrisWrap = H.el('div', { className: 'field', hidden: true }, [
+      showQrisBtn,
+      previewBox
+    ]);
+
+    const methodSel = createMethodSelector('cash', () => {
+      alertBox.hidden = true;
+      syncQrisSection();
+    });
+
+    function syncQrisSection() {
+      const isQris = methodSel.getValue() === 'qris';
+      if (isQris) {
+        qrisWrap.removeAttribute('hidden');
+        qrisWrap.hidden = false;
+        qrisWrap.style.setProperty('display', 'block', 'important');
+      } else {
+        hideQrisPreview();
+        qrisWrap.hidden = true;
+        qrisWrap.style.display = 'none';
+      }
+    }
+
+    amtInput.addEventListener('input', () => {
+      amtErr.hidden = true;
+      alertBox.hidden = true;
+      hideQrisPreview();
+    });
+
     const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Kembali', onClick: () => openDetailModal(tx.id) });
     const saveBtn = H.el('button', {
       type: 'button',
@@ -3183,8 +3275,13 @@
           amtInput.focus();
           return;
         }
-        const noteVal = noteInput.value.trim() || null;
         const method = methodSel.getValue();
+        if (method === 'qris' && qrisReadyAmount !== parsed.value) {
+          alertBox.textContent = 'Tekan "Tampilkan QRIS" dulu untuk memastikan barcode sesuai nominal.';
+          alertBox.hidden = false;
+          return;
+        }
+        const noteVal = noteInput.value.trim() || null;
         const sig = JSON.stringify({ txId: tx.id, amount: parsed.value, note: noteVal, method });
         if (state.payDraftSig !== sig || !state.payDraftKey) {
           state.payDraftSig = sig;
@@ -3193,6 +3290,7 @@
         state.modalBusy = true;
         saveBtn.disabled = true;
         backBtn.disabled = true;
+        showQrisBtn.disabled = true;
         methodSel.setDisabled(true);
         saveBtn.textContent = 'Menyimpan...';
         try {
@@ -3221,6 +3319,7 @@
           state.modalBusy = false;
           saveBtn.disabled = false;
           backBtn.disabled = false;
+          showQrisBtn.disabled = false;
           methodSel.setDisabled(false);
           saveBtn.textContent = 'Simpan Bayar';
         }
@@ -3235,6 +3334,7 @@
         amtErr
       ]),
       H.el('div', { className: 'field' }, [H.el('label', { text: 'Metode pembayaran' }), methodSel.node]),
+      qrisWrap,
       H.el('div', { className: 'field' }, [H.el('label', { for: 'admPayNote', text: 'Catatan (opsional)' }), noteInput])
     ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, saveBtn])]);
   }
