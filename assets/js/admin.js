@@ -9,9 +9,51 @@
   const ADMIN_GAS_URL = 'https://script.google.com/macros/s/AKfycbzc6jr3sHW-jUIgqXMvaX_YjnKB3m4S8Ed0V5xwUIfvB88uzD4t_ZzIwA_N0vBYNCTv/exec';
 
   async function callAdminGas(payload) {
-    const authClient = (global.supabase && global.supabase.auth) || (A && A.supabase && A.supabase.auth) || (A && A.auth);
-    const sessionRes = authClient && authClient.getSession ? await authClient.getSession() : null;
-    const token = sessionRes && sessionRes.data && sessionRes.data.session && sessionRes.data.session.access_token;
+    let token = '';
+
+    const authSources = [
+      (typeof state !== 'undefined' && state.client && state.client.auth),
+      (A && A.client && A.client.auth),
+      (A && A.supabase && A.supabase.auth),
+      (A && A.auth),
+      (global.supabase && global.supabase.auth)
+    ].filter(Boolean);
+
+    for (const auth of authSources) {
+      try {
+        if (typeof auth.getSession === 'function') {
+          const res = await auth.getSession();
+          token = (res && res.data && res.data.session && res.data.session.access_token) || '';
+          if (token) break;
+        }
+      } catch (_e) {}
+    }
+
+    if (!token && A && typeof A.getSession === 'function') {
+      try {
+        const s = await A.getSession();
+        token = (s && (s.access_token || (s.session && s.session.access_token))) || '';
+      } catch (_e) {}
+    }
+
+    if (!token) {
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          const raw = localStorage.getItem(k);
+          if (!raw || raw.indexOf('access_token') === -1) continue;
+          const parsed = JSON.parse(raw);
+          token =
+            (parsed && parsed.access_token) ||
+            (parsed && parsed.session && parsed.session.access_token) ||
+            (parsed && parsed.currentSession && parsed.currentSession.access_token) ||
+            '';
+          if (token) break;
+        }
+      } catch (_e) {}
+    }
+
     if (!token) {
       throw new Error('Sesi login Owner tidak ditemukan.');
     }
