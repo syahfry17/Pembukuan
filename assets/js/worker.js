@@ -922,7 +922,8 @@
     ]);
 
     saveBtn.addEventListener('click', async () => {
-      const pname = nameInput.value.trim();
+      const rawPname = nameInput.value.trim();
+      const pname = rawPname ? rawPname.charAt(0).toUpperCase() + rawPname.slice(1) : '';
       const qty = Math.round(Number(qtyInput.value || 0));
       const price = Math.round(Number(priceInput.value || 0));
       if (!pname) {
@@ -1402,7 +1403,8 @@
       className: 'input',
       maxlength: '100',
       placeholder: 'Contoh: Budi',
-      autocomplete: 'off'
+      autocomplete: 'off',
+      autocapitalize: 'words'
     });
     const buyerErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
 
@@ -1460,7 +1462,8 @@
         className: 'input',
         maxlength: '100',
         placeholder: 'Nama produk (mis. Kopi Gula Aren)',
-        list: 'menuSuggestions'
+        list: 'menuSuggestions',
+        autocapitalize: 'sentences'
       });
       const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
 
@@ -1614,7 +1617,8 @@
 
       const itemsPayload = [];
       rows.forEach((r) => {
-        const prod = r.nameInput.value.trim();
+        const rawProd = r.nameInput.value.trim();
+        const prod = rawProd ? rawProd.charAt(0).toUpperCase() + rawProd.slice(1) : '';
         if (!prod) {
           showErr(r.nameInput, r.nameErr, 'Nama produk wajib diisi.');
           if (!firstBad) firstBad = r.nameInput;
