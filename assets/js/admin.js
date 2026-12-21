@@ -2004,6 +2004,13 @@
       maxlength: '300',
       placeholder: 'Contoh: Ganti nama / aktifkan pekerja baru / nonaktifkan sementara'
     });
+    const pwdInput = H.el('input', {
+      className: 'input',
+      type: 'password',
+      autocomplete: 'new-password',
+      placeholder: 'Kosongkan jika tidak ganti sandi (min. 8 karakter)'
+    });
+    const pwdErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
     const reasonErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
 
     const paletteGrid = H.el('div', { className: 'palette-grid' });
@@ -2046,6 +2053,15 @@
 
         const name = nameInput.value.trim();
         const reason = reasonInput.value.trim();
+        const newPwd = pwdInput.value;
+        pwdErr.hidden = true;
+        pwdInput.removeAttribute('aria-invalid');
+        if (newPwd && newPwd.length < 8) {
+          pwdInput.setAttribute('aria-invalid', 'true');
+          pwdErr.textContent = 'Sandi baru minimal 8 karakter.';
+          pwdErr.hidden = false;
+          if (!bad) bad = pwdInput;
+        }
         let bad = null;
         if (name.length < 1 || name.length > 80) {
           nameInput.setAttribute('aria-invalid', 'true');
@@ -2092,6 +2108,39 @@
               await handleSetWorkerStatusGas(profile.id, activeCheck.checked);
             } catch (_gasErr) {
               // Profil RPC sudah tersimpan; sinkron status Auth via GAS tidak memblokir UI
+            }
+          }
+          if (newPwd) {
+            if (isSelf) {
+              const authClient = (global.supabase && global.supabase.auth) || (A && A.supabase && A.supabase.auth) || (A && A.auth);
+              if (!authClient || typeof authClient.updateUser !== 'function') {
+                alertBox.textContent = 'Profil tersimpan, tapi klien Auth untuk ganti sandi Owner tidak ditemukan.';
+                alertBox.hidden = false;
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Simpan Perubahan';
+                state.modalBusy = false;
+                return;
+              }
+              const { error: pwdError } = await authClient.updateUser({ password: newPwd });
+              if (pwdError) {
+                alertBox.textContent = 'Profil tersimpan, tapi gagal ganti sandi Owner: ' + (pwdError.message || 'Coba lagi.');
+                alertBox.hidden = false;
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Simpan Perubahan';
+                state.modalBusy = false;
+                return;
+              }
+            } else {
+              try {
+                await handleResetWorkerPasswordGas(profile.id, newPwd);
+              } catch (pwdErrGas) {
+                alertBox.textContent = 'Profil tersimpan, tapi gagal reset sandi pekerja: ' + (pwdErrGas && pwdErrGas.message ? pwdErrGas.message : 'Coba lagi.');
+                alertBox.hidden = false;
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Simpan Perubahan';
+                state.modalBusy = false;
+                return;
+              }
             }
           }
           state.modalBusy = false;
@@ -2141,7 +2190,10 @@
         H.el('div', { className: 'field' }, [
           H.el('label', { for: 'editProfReason', text: 'Alasan perubahan (wajib, min. 3 karakter)' }),
           reasonInput,
-          reasonErr
+          reasonErr,
+          H.el('label', { className: 'field-label', text: isSelf ? 'Ganti sandi akun saya (opsional)' : 'Reset sandi pekerja (opsional)' }),
+          pwdInput,
+          pwdErr
         ])
       ],
       [saveBtn]
