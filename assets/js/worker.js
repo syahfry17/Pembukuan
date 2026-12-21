@@ -514,14 +514,40 @@
 
   function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
+    const items = [
+      { label: 'Uang Laci', val: displayMoney(mb.cash) },
+      { label: 'QRIS', val: displayMoney(mb.qris) },
+      { label: 'Transfer', val: displayMoney(mb.transfer) }
+    ];
     return H.el('div', {
-      className: 'sc-sub',
-      style: { marginTop: '8px', lineHeight: '1.5' },
-      text:
-        'Setoran Tunai (Laci): ' + displayMoney(mb.cash) +
-        ' · QRIS: ' + displayMoney(mb.qris) +
-        ' · Transfer: ' + displayMoney(mb.transfer)
-    });
+      style: {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+        gap: '6px',
+        marginTop: '8px',
+        padding: '8px 10px',
+        borderRadius: '12px',
+        background: 'rgba(255, 255, 255, 0.10)',
+        border: '1px solid rgba(255, 255, 255, 0.14)'
+      }
+    }, items.map((it, idx) =>
+      H.el('div', {
+        style: {
+          minWidth: '0',
+          paddingLeft: idx > 0 ? '8px' : '0',
+          borderLeft: idx > 0 ? '1px solid rgba(255, 255, 255, 0.18)' : 'none'
+        }
+      }, [
+        H.el('div', {
+          text: it.label,
+          style: { fontSize: '11px', opacity: '0.8', lineHeight: '1.2', marginBottom: '2px' }
+        }),
+        H.el('div', {
+          text: it.val,
+          style: { fontSize: '13px', fontWeight: '700', lineHeight: '1.25', whiteSpace: 'nowrap' }
+        })
+      ])
+    ));
   }
 
   function renderListMessage(title, desc, retryFn) {
