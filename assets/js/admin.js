@@ -2242,26 +2242,50 @@
 
   function buildAuditDiffBox(oldData, newData) {
     if (!oldData && !newData) return null;
-    const oldObj = (oldData && typeof oldData === 'object') ? oldData : {};
-    const newObj = (newData && typeof newData === 'object') ? newData : {};
-    const skip = new Set(['id', 'created_at', 'updated_at']);
+    const rawOld = (oldData && typeof oldData === 'object') ? oldData : {};
+    const rawNew = (newData && typeof newData === 'object') ? newData : {};
+    const oldObj = (rawOld.transaction && typeof rawOld.transaction === 'object') ? rawOld.transaction : rawOld;
+    const newObj = (rawNew.transaction && typeof rawNew.transaction === 'object') ? rawNew.transaction : rawNew;
+    const hasBoth = Boolean(oldData && newData);
+    const skip = new Set([
+      'id', 'created_at', 'updated_at', 'idempotency_key',
+      'created_by', 'paid_by', 'paid_at', 'cancelled_by', 'cancelled_at',
+      'version', 'payment', 'transaction'
+    ]);
     const keys = Array.from(new Set([...Object.keys(oldObj), ...Object.keys(newObj)]));
     const rows = [];
+
+    const pushRow = (label, value) => {
+      rows.push(
+        H.el('div', { className: 'detail-row' }, [
+          H.el('span', { className: 'info-label', text: label }),
+          H.el('span', { className: 'detail-row-val', style: { textAlign: 'right' }, text: value })
+        ])
+      );
+    };
+
+    const pay = (rawNew.payment && typeof rawNew.payment === 'object') ? rawNew.payment : null;
+    if (pay) {
+      if (pay.payment_method) {
+        pushRow('Metode Pembayaran', formatAuditVal('payment_method', pay.payment_method));
+      }
+      if (pay.amount !== undefined && pay.amount !== null) {
+        pushRow('Nominal Dibayar', formatAuditVal('amount', pay.amount));
+      }
+      if (pay.note) {
+        pushRow('Catatan Bayar', String(pay.note));
+      }
+    }
 
     keys.forEach((k) => {
       if (skip.has(k)) return;
       const before = oldObj[k];
       const after = newObj[k];
-      if (oldData && newData && JSON.stringify(before) === JSON.stringify(after)) return;
-      const textVal = (oldData && newData)
+      if (hasBoth && JSON.stringify(before) === JSON.stringify(after)) return;
+      const textVal = hasBoth
         ? formatAuditVal(k, before) + ' → ' + formatAuditVal(k, after)
         : formatAuditVal(k, newData ? after : before);
-      rows.push(
-        H.el('div', { className: 'detail-row' }, [
-          H.el('span', { className: 'info-label', text: formatAuditFieldLabel(k) }),
-          H.el('span', { className: 'detail-row-val', style: { textAlign: 'right' }, text: textVal })
-        ])
-      );
+      pushRow(formatAuditFieldLabel(k), textVal);
     });
 
     if (rows.length === 0) return null;
