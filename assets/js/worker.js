@@ -1792,7 +1792,7 @@
         const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
         if (!parsed.valid) {
           amtInput.setAttribute('aria-invalid', 'true');
-          amtErr.textContent = parsed.error;
+          amtErr.textContent = parsed.error || 'Nominal tidak valid.';
           amtErr.hidden = false;
           hidePreview();
           return;
