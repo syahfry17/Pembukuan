@@ -423,7 +423,10 @@
           H.el('span', { className: 'sc-stat-val', text: displayMoney(data.receivable_today) })
         ])
       ]),
-      buildMethodBreakdownNode(state.lastMethodBreakdown)
+      buildMethodBreakdownNode(state.lastMethodBreakdown),
+      state.lastUnremitted && state.lastUnremitted.ok
+        ? buildUnremittedNode(state.lastUnremitted.total, 'all', 'Semua Toko', false, null, loadDashSummary)
+        : null
     ];
 
     const unpaidAll = Number(data.unpaid_count_all_time || 0);
@@ -479,7 +482,17 @@
           H.el('span', { className: 'sc-stat-val', text: displayMoney(data.receivable_day) })
         ])
       ]),
-      buildMethodBreakdownNode(state.lastMethodBreakdown)
+      buildMethodBreakdownNode(state.lastMethodBreakdown),
+      state.lastUnremitted && state.lastUnremitted.ok && state.lastUnremitted.byWorker[state.dashWorkerTab]
+        ? buildUnremittedNode(
+            state.lastUnremitted.byWorker[state.dashWorkerTab].unremitted_amount,
+            state.dashWorkerTab,
+            state.lastUnremitted.byWorker[state.dashWorkerTab].full_name,
+            true,
+            state.lastUnremitted.byWorker[state.dashWorkerTab],
+            loadDashSummary
+          )
+        : null
     ];
 
     if (Number(data.cash_from_other_notes || 0) > 0 && Array.isArray(data.cross_worker_breakdown)) {
@@ -661,6 +674,320 @@
     }
   }
 
+
+  async function fetchUnremittedCash(client) {
+    try {
+      const { data, error } = await client.rpc('get_unremitted_cash_summary');
+      if (error || !Array.isArray(data)) {
+        return { ok: false, total: 0, byWorker: {} };
+      }
+      const byWorker = {};
+      let total = 0;
+      data.forEach((row) => {
+        const amt = Number(row.unremitted_amount || 0);
+        byWorker[row.worker_id] = {
+          worker_id: row.worker_id,
+          full_name: row.full_name || 'Pekerja',
+          total_cash_received: Number(row.total_cash_received || 0),
+          total_deposited: Number(row.total_deposited || 0),
+          unremitted_amount: amt
+        };
+        total += amt;
+      });
+      return { ok: true, total, byWorker };
+    } catch (_e) {
+      return { ok: false, total: 0, byWorker: {} };
+    }
+  }
+
+  function openSimpleOverlay(titleText, bodyNodes) {
+    const existing = document.getElementById('bk-custom-overlay');
+    if (existing) existing.remove();
+
+    const closeBtn = H.el('button', {
+      type: 'button',
+      text: '×',
+      style: {
+        border: 'none',
+        background: '#f1f5f9',
+        color: '#0f172a',
+        width: '32px',
+        height: '32px',
+        borderRadius: '999px',
+        fontSize: '20px',
+        lineHeight: '1',
+        cursor: 'pointer'
+      }
+    });
+
+    const overlay = H.el('div', {
+      id: 'bk-custom-overlay',
+      style: {
+        position: 'fixed',
+        inset: '0',
+        zIndex: '9999',
+        background: 'rgba(15, 23, 42, 0.55)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px'
+      }
+    }, [
+      H.el('div', {
+        style: {
+          width: '100%',
+          maxWidth: '400px',
+          maxHeight: '85vh',
+          overflowY: 'auto',
+          background: '#ffffff',
+          borderRadius: '18px',
+          padding: '16px',
+          boxShadow: '0 20px 40px rgba(15,23,42,0.22)'
+        }
+      }, [
+        H.el('div', {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '12px'
+          }
+        }, [
+          H.el('div', {
+            text: titleText,
+            style: { fontSize: '16px', fontWeight: '800', color: '#0f172a' }
+          }),
+          closeBtn
+        ]),
+        ...bodyNodes
+      ])
+    ]);
+
+    closeBtn.addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) overlay.remove();
+    });
+    document.body.appendChild(overlay);
+    return overlay;
+  }
+
+  async function openDepositHistoryModal(client, workerId, titleLabel) {
+    const listWrap = H.el('div', {
+      style: { display: 'flex', flexDirection: 'column', gap: '8px' }
+    }, [
+      H.el('div', { text: 'Memuat riwayat setoran...', style: { fontSize: '13px', color: '#64748b' } })
+    ]);
+    openSimpleOverlay('Riwayat Setoran · ' + titleLabel, [listWrap]);
+
+    try {
+      let q = client
+        .from('cash_deposits')
+        .select('id, worker_id, amount, note, deposited_at')
+        .order('deposited_at', { ascending: false })
+        .limit(10);
+      if (workerId && workerId !== 'all') {
+        q = q.eq('worker_id', workerId);
+      }
+      const { data, error } = await q;
+      listWrap.replaceChildren();
+      if (error) {
+        listWrap.appendChild(H.el('div', { text: 'Gagal memuat riwayat setoran.', style: { fontSize: '13px', color: '#dc2626' } }));
+        return;
+      }
+      if (!data || data.length === 0) {
+        listWrap.appendChild(H.el('div', { text: 'Belum ada setoran yang dicatat.', style: { fontSize: '13px', color: '#64748b' } }));
+        return;
+      }
+      data.forEach((d) => {
+        listWrap.appendChild(
+          H.el('div', {
+            style: {
+              padding: '10px 12px',
+              borderRadius: '12px',
+              border: '1px solid #e2e8f0',
+              background: '#f8fafc'
+            }
+          }, [
+            H.el('div', {
+              style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }
+            }, [
+              H.el('span', { text: displayMoney(d.amount), style: { fontWeight: '800', color: '#047857', fontSize: '14px' } }),
+              H.el('span', { text: H.formatDateTimeWib(d.deposited_at), style: { fontSize: '11px', color: '#64748b' } })
+            ]),
+            d.note
+              ? H.el('div', { text: d.note, style: { fontSize: '12px', color: '#334155', marginTop: '4px' } })
+              : null
+          ])
+        );
+      });
+    } catch (_e) {
+      listWrap.replaceChildren(H.el('div', { text: 'Koneksi gagal saat memuat riwayat.', style: { fontSize: '13px', color: '#dc2626' } }));
+    }
+  }
+
+  function openRecordDepositModal(client, workerInfo, onDone) {
+    const amountInput = H.el('input', {
+      type: 'number',
+      min: '1',
+      step: '100',
+      placeholder: 'Contoh: 50000',
+      value: workerInfo.unremitted_amount > 0 ? String(workerInfo.unremitted_amount) : '',
+      style: {
+        width: '100%',
+        padding: '10px 12px',
+        borderRadius: '10px',
+        border: '1px solid #cbd5e1',
+        fontSize: '14px',
+        boxSizing: 'border-box'
+      }
+    });
+    const noteInput = H.el('input', {
+      type: 'text',
+      placeholder: 'Catatan (opsional, mis: Setoran mingguan)',
+      maxLength: 160,
+      style: {
+        width: '100%',
+        padding: '10px 12px',
+        borderRadius: '10px',
+        border: '1px solid #cbd5e1',
+        fontSize: '14px',
+        boxSizing: 'border-box'
+      }
+    });
+    const errEl = H.el('div', { style: { fontSize: '12px', color: '#dc2626', minHeight: '16px' } });
+    const saveBtn = H.el('button', {
+      type: 'button',
+      text: 'Simpan Setoran',
+      style: {
+        width: '100%',
+        padding: '11px',
+        borderRadius: '12px',
+        border: 'none',
+        background: '#059669',
+        color: '#ffffff',
+        fontWeight: '700',
+        fontSize: '14px',
+        cursor: 'pointer'
+      }
+    });
+
+    const overlay = openSimpleOverlay('Catat Setoran · ' + workerInfo.full_name, [
+      H.el('div', {
+        text: 'Saldo belum disetor saat ini: ' + displayMoney(workerInfo.unremitted_amount),
+        style: { fontSize: '13px', color: '#334155', marginBottom: '10px' }
+      }),
+      H.el('div', { style: { marginBottom: '8px' } }, [
+        H.el('div', { text: 'Nominal Setoran (Rp)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+        amountInput
+      ]),
+      H.el('div', { style: { marginBottom: '8px' } }, [
+        H.el('div', { text: 'Catatan', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+        noteInput
+      ]),
+      errEl,
+      saveBtn
+    ]);
+
+    saveBtn.addEventListener('click', async () => {
+      const amt = Math.round(Number(amountInput.value || 0));
+      if (!Number.isFinite(amt) || amt <= 0) {
+        errEl.textContent = 'Masukkan nominal setoran lebih dari 0.';
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Menyimpan...';
+      errEl.textContent = '';
+      try {
+        const { error } = await client.rpc('record_cash_deposit', {
+          p_worker_id: workerInfo.worker_id,
+          p_amount: amt,
+          p_note: noteInput.value.trim() || null
+        });
+        if (error) {
+          errEl.textContent = error.message || 'Gagal menyimpan setoran.';
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Simpan Setoran';
+          return;
+        }
+        overlay.remove();
+        if (typeof onDone === 'function') onDone();
+      } catch (_e) {
+        errEl.textContent = 'Koneksi terputus saat menyimpan setoran.';
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan Setoran';
+      }
+    });
+  }
+
+  function buildUnremittedNode(unremittedAmt, workerId, labelName, isAdmin, workerInfo, onAfterSave) {
+    const btns = [
+      H.el('button', {
+        type: 'button',
+        text: 'Riwayat',
+        style: {
+          border: '1px solid rgba(255,255,255,0.28)',
+          background: 'rgba(255,255,255,0.12)',
+          color: '#ffffff',
+          fontSize: '11px',
+          fontWeight: '700',
+          padding: '5px 10px',
+          borderRadius: '999px',
+          cursor: 'pointer'
+        }
+      })
+    ];
+    btns[0].addEventListener('click', () => {
+      openDepositHistoryModal(state.client, workerId, labelName);
+    });
+
+    if (isAdmin && workerInfo) {
+      const depBtn = H.el('button', {
+        type: 'button',
+        text: 'Catat Setoran',
+        style: {
+          border: 'none',
+          background: 'rgba(255,255,255,0.92)',
+          color: '#0f172a',
+          fontSize: '11px',
+          fontWeight: '700',
+          padding: '5px 10px',
+          borderRadius: '999px',
+          cursor: 'pointer'
+        }
+      });
+      depBtn.addEventListener('click', () => {
+        openRecordDepositModal(state.client, workerInfo, onAfterSave);
+      });
+      btns.push(depBtn);
+    }
+
+    return H.el('div', {
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        marginTop: '8px',
+        padding: '8px 10px',
+        borderRadius: '12px',
+        background: 'rgba(255, 255, 255, 0.10)',
+        border: '1px solid rgba(255, 255, 255, 0.14)'
+      }
+    }, [
+      H.el('div', { style: { minWidth: '0' } }, [
+        H.el('div', {
+          text: 'Belum Disetor (Akumulasi)',
+          style: { fontSize: '11px', opacity: '0.82', lineHeight: '1.2', marginBottom: '2px' }
+        }),
+        H.el('div', {
+          text: displayMoney(unremittedAmt),
+          style: { fontSize: '14px', fontWeight: '800', lineHeight: '1.2' }
+        })
+      ]),
+      H.el('div', { style: { display: 'flex', gap: '6px', flexShrink: '0' } }, btns)
+    ]);
+  }
+
   function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
     const items = [
@@ -730,6 +1057,7 @@
         state.openDebtCount = Number(data.unpaid_count_all_time || 0);
         dom.navDebtDot.hidden = !(state.openDebtCount > 0);
         state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, 'all');
+        state.lastUnremitted = await fetchUnremittedCash(state.client);
         if (token !== state.dashSummaryToken) return;
         renderAdminSummaryCard(data);
       } catch (_err) {
@@ -765,6 +1093,7 @@
         return;
       }
       state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, target.id);
+      state.lastUnremitted = await fetchUnremittedCash(state.client);
       if (token !== state.dashSummaryToken) return;
       renderWorkerTabSummaryCard(data);
     } catch (_err) {
