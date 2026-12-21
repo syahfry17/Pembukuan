@@ -2410,9 +2410,11 @@
         }
         state.payDraftKey = null;
         state.payDraftSig = null;
-        closeModal();
+        state.modalBusy = false;
+        closeModal(true);
         showToast('Pembayaran QRIS tersimpan', 'success');
-        await refreshSummaryAndList();
+        loadActiveView();
+        loadOpenDebtBadge();
       } catch (_err) {
         alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
         alertBox.hidden = false;
