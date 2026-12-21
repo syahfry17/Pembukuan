@@ -388,11 +388,11 @@
         ])
       ]),
       buildMethodBreakdownNode(state.lastMethodBreakdown),
-      state.lastUnremitted && state.lastUnremitted.ok && state.lastUnremitted.byWorker[target.id]
+      state.lastUnremitted && state.lastUnremitted.ok && state.lastUnremitted.byWorker[state.lastSummaryWorkerId]
         ? buildUnremittedNode(
-            state.lastUnremitted.byWorker[target.id].unremitted_amount,
-            target.id,
-            state.lastUnremitted.byWorker[target.id].full_name,
+            state.lastUnremitted.byWorker[state.lastSummaryWorkerId].unremitted_amount,
+            state.lastSummaryWorkerId,
+            state.lastUnremitted.byWorker[state.lastSummaryWorkerId].full_name,
             false,
             null,
             null
@@ -483,6 +483,7 @@
       }
 
       state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, target.id);
+      state.lastSummaryWorkerId = target.id;
       state.lastUnremitted = await fetchUnremittedCash(state.client);
       if (token !== state.summaryToken) return;
       renderWorkerSummaryCard(data);
