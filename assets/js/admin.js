@@ -3027,6 +3027,7 @@
     function hidePreview() {
       activeAmount = null;
       previewBox.hidden = true;
+      previewBox.style.display = 'none';
       saveBtn.disabled = true;
     }
 
