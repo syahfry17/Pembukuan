@@ -1789,15 +1789,11 @@
       onClick: () => {
         amtErr.hidden = true;
         alertBox.hidden = true;
-        const parsed = H.parsePositiveInteger(amtInput.value);
-        if (!parsed.ok) {
-          amtErr.textContent = parsed.message;
-          amtErr.hidden = false;
-          hidePreview();
-          return;
-        }
-        if (parsed.value > rem) {
-          amtErr.textContent = 'Nominal melebihi sisa tagihan (' + H.formatRupiah(rem) + ').';
+        // Gunakan helper yang memang tersedia di BKHelpers.
+        // Validasi sekaligus memastikan nominal > 0 dan tidak melebihi sisa tagihan.
+        const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+        if (!parsed.valid) {
+          amtErr.textContent = parsed.error;
           amtErr.hidden = false;
           hidePreview();
           return;
