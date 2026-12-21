@@ -1789,15 +1789,15 @@
       onClick: () => {
         amtErr.hidden = true;
         alertBox.hidden = true;
-        // Gunakan helper yang memang tersedia di BKHelpers.
-        // Validasi sekaligus memastikan nominal > 0 dan tidak melebihi sisa tagihan.
         const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
         if (!parsed.valid) {
+          amtInput.setAttribute('aria-invalid', 'true');
           amtErr.textContent = parsed.error;
           amtErr.hidden = false;
           hidePreview();
           return;
         }
+        amtInput.removeAttribute('aria-invalid');
         if (!global.BKQris || typeof global.BKQris.buildDynamicQris !== 'function') {
           alertBox.textContent = 'Modul QRIS belum termuat. Muat ulang halaman.';
           alertBox.hidden = false;
