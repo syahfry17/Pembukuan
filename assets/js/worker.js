@@ -397,7 +397,7 @@
             null,
             null
           )
-        : null
+        : ''
     ];
 
     if (Number(data.cash_from_other_notes || 0) > 0 && Array.isArray(data.cross_worker_breakdown)) {
