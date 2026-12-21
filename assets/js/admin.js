@@ -3082,7 +3082,9 @@
           activeAmount = parsed.value;
           amtDisplay.textContent = H.formatRupiah(parsed.value);
           previewBox.removeAttribute('hidden');
+          previewBox.removeAttribute('hidden');
           previewBox.hidden = false;
+          previewBox.style.display = 'block';
           previewBox.style.display = 'block';
           saveBtn.disabled = false;
         } catch (err) {
