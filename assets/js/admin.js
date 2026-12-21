@@ -6,6 +6,29 @@
   const PAGE_SIZE = 20;
   const HIDE_KEY = 'bk_hide_amounts';
 
+  const ADMIN_GAS_URL = 'https://script.google.com/macros/s/AKfycbzc6jr3sHW-jUIgqXMvaX_YjnKB3m4S8Ed0V5xwUIfvB88uzD4t_ZzIwA_N0vBYNCTv/exec';
+
+  async function callAdminGas(payload) {
+    const authClient = (global.supabase && global.supabase.auth) || (A && A.supabase && A.supabase.auth) || (A && A.auth);
+    const sessionRes = authClient && authClient.getSession ? await authClient.getSession() : null;
+    const token = sessionRes && sessionRes.data && sessionRes.data.session && sessionRes.data.session.access_token;
+    if (!token) {
+      throw new Error('Sesi login Owner tidak ditemukan.');
+    }
+
+    const res = await fetch(ADMIN_GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ token: token }, payload))
+    });
+
+    const data = await res.json();
+    if (!data.ok) {
+      throw new Error(data.error || 'Permintaan admin gagal.');
+    }
+    return data;
+  }
+
   // Palet warna persis sesuai validasi admin_update_profile di PostgreSQL
   const PALETTE = [
     { hex: '#4F46E5', label: 'Indigo' },
@@ -1862,6 +1885,40 @@
   // =========================================================================
   // 4. KELOLA PEKERJA & PROFIL
   // =========================================================================
+  async function handleCreateWorkerGas({ email, password, fullName, badgeColor }) {
+    const res = await callAdminGas({
+      action: 'create_worker',
+      email: String(email || '').trim().toLowerCase(),
+      password: String(password || ''),
+      full_name: String(fullName || '').trim(),
+      badge_color: badgeColor || '#0EA5E9'
+    });
+    if (typeof loadWorkersSection === 'function') {
+      await loadWorkersSection();
+    }
+    return res;
+  }
+
+  async function handleResetWorkerPasswordGas(userId, newPassword) {
+    return await callAdminGas({
+      action: 'reset_password',
+      user_id: userId,
+      new_password: String(newPassword || '')
+    });
+  }
+
+  async function handleSetWorkerStatusGas(userId, isActive) {
+    const res = await callAdminGas({
+      action: 'set_status',
+      user_id: userId,
+      is_active: Boolean(isActive)
+    });
+    if (typeof loadWorkersSection === 'function') {
+      await loadWorkersSection();
+    }
+    return res;
+  }
+
   async function loadWorkersSection() {
     const token = ++state.workersToken;
     dom.workersList.replaceChildren(
@@ -2029,6 +2086,13 @@
             alertBox.textContent = mapped.message;
             alertBox.hidden = false;
             return;
+          }
+          if (!isSelf) {
+            try {
+              await handleSetWorkerStatusGas(profile.id, activeCheck.checked);
+            } catch (_gasErr) {
+              // Profil RPC sudah tersimpan; sinkron status Auth via GAS tidak memblokir UI
+            }
           }
           state.modalBusy = false;
           closeModal(true);
