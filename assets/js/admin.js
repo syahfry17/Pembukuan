@@ -721,9 +721,13 @@
 
   // Modul setor & verifikasi ajuan kini dikelola di assets/js/deposit-flow.js (window.BKDeposit)
 
-  function buildMethodBreakdownNode(mb) {
+    function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
- { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
+    const items = [
+      { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
+      { label: 'QRIS', val: displayMoney(mb.qris) },
+      { label: 'Transfer', val: displayMoney(mb.transfer) }
+    ];
     return H.el('div', {
       style: {
         display: 'grid',
