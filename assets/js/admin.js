@@ -832,12 +832,16 @@
   }
 
   function openRecordDepositModal(client, workerInfo, onDone) {
+    const baseUnremitted = Math.max(0, Math.round(Number(workerInfo.unremitted_amount || 0)));
+    const selectedIds = new Set();
+    let pendingExpenses = [];
+
     const amountInput = H.el('input', {
       type: 'number',
-      min: '1',
+      min: '0',
       step: '100',
-      placeholder: 'Contoh: 50000',
-      value: workerInfo.unremitted_amount > 0 ? String(workerInfo.unremitted_amount) : '',
+      placeholder: 'Contoh: 25000',
+      value: String(baseUnremitted),
       style: {
         width: '100%',
         padding: '10px 12px',
@@ -847,9 +851,10 @@
         boxSizing: 'border-box'
       }
     });
+
     const noteInput = H.el('input', {
       type: 'text',
-      placeholder: 'Catatan (opsional, mis: Setoran mingguan)',
+      placeholder: 'Catatan (opsional, mis: Setoran + belanja gula)',
       maxLength: 160,
       style: {
         width: '100%',
@@ -860,10 +865,38 @@
         boxSizing: 'border-box'
       }
     });
-    const errEl = H.el('div', { style: { fontSize: '12px', color: '#dc2626', minHeight: '16px' } });
+
+    const expenseBox = H.el('div', {
+      style: {
+        border: '1px solid #e2e8f0',
+        borderRadius: '10px',
+        padding: '8px 10px',
+        maxHeight: '160px',
+        overflowY: 'auto',
+        background: '#f8fafc',
+        marginBottom: '8px'
+      }
+    }, [
+      H.el('div', { text: 'Memuat pengajuan belanja laci...', style: { fontSize: '12px', color: '#64748b' } })
+    ]);
+
+    const summaryEl = H.el('div', {
+      style: {
+        fontSize: '12px',
+        color: '#334155',
+        background: '#f1f5f9',
+        borderRadius: '10px',
+        padding: '8px 10px',
+        marginBottom: '8px',
+        lineHeight: '1.5'
+      }
+    });
+
+    const errEl = H.el('div', { style: { fontSize: '12px', color: '#dc2626', minHeight: '16px', marginBottom: '6px' } });
+
     const saveBtn = H.el('button', {
       type: 'button',
-      text: 'Simpan Setoran',
+      text: 'Simpan Rekonsiliasi & Setoran',
       style: {
         width: '100%',
         padding: '11px',
@@ -877,13 +910,78 @@
       }
     });
 
+    function getSelectedTotal() {
+      return pendingExpenses
+        .filter((item) => selectedIds.has(item.id))
+        .reduce((acc, item) => acc + Math.round(Number(item.amount || 0)), 0);
+    }
+
+    function refreshSummary(syncInput) {
+      const expTotal = getSelectedTotal();
+      const recommendedCash = Math.max(0, baseUnremitted - expTotal);
+      if (syncInput) {
+        amountInput.value = String(recommendedCash);
+      }
+      const cashAmt = Math.max(0, Math.round(Number(amountInput.value || 0)));
+      const sisaSistem = baseUnremitted - (cashAmt + expTotal);
+      summaryEl.textContent =
+        'Saldo laci: ' + displayMoney(baseUnremitted) +
+        ' · Belanja dipilih: ' + displayMoney(expTotal) +
+        ' · Rencana setor: ' + displayMoney(recommendedCash) +
+        ' · Sisa sistem: ' + displayMoney(sisaSistem);
+    }
+
+    function renderExpenses() {
+      expenseBox.replaceChildren();
+      if (!pendingExpenses.length) {
+        expenseBox.appendChild(
+          H.el('div', { text: 'Tidak ada pengajuan belanja laci (pending).', style: { fontSize: '12px', color: '#64748b' } })
+        );
+        refreshSummary(false);
+        return;
+      }
+
+      pendingExpenses.forEach((item) => {
+        const cb = H.el('input', { type: 'checkbox', checked: selectedIds.has(item.id) });
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedIds.add(item.id);
+          else selectedIds.delete(item.id);
+          refreshSummary(true);
+        });
+
+        const row = H.el('label', {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            padding: '6px 4px',
+            borderBottom: '1px solid #e2e8f0',
+            fontSize: '12px',
+            cursor: 'pointer'
+          }
+        }, [
+          H.el('span', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: '0' } }, [
+            cb,
+            H.el('span', { text: item.item_note || 'Belanja laci', style: { color: '#0f172a', wordBreak: 'break-word' } })
+          ]),
+          H.el('strong', { text: displayMoney(item.amount), style: { color: '#0f172a', whiteSpace: 'nowrap' } })
+        ]);
+        expenseBox.appendChild(row);
+      });
+      refreshSummary(true);
+    }
+
     const overlay = openSimpleOverlay('Catat Setoran · ' + workerInfo.full_name, [
       H.el('div', {
-        text: 'Saldo belum disetor saat ini: ' + displayMoney(workerInfo.unremitted_amount),
-        style: { fontSize: '13px', color: '#334155', marginBottom: '10px' }
+        text: 'Saldo belum disetor saat ini: ' + displayMoney(baseUnremitted),
+        style: { fontSize: '13px', color: '#334155', marginBottom: '8px' }
       }),
+      H.el('div', { text: 'Pengajuan Belanja Laci (centang untuk disetujui)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+      expenseBox,
+      summaryEl,
       H.el('div', { style: { marginBottom: '8px' } }, [
-        H.el('div', { text: 'Nominal Setoran (Rp)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+        H.el('div', { text: 'Nominal Setoran Fisik (Rp)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
         amountInput
       ]),
       H.el('div', { style: { marginBottom: '8px' } }, [
@@ -894,25 +992,60 @@
       saveBtn
     ]);
 
+    amountInput.addEventListener('input', () => refreshSummary(false));
+
+    (async () => {
+      try {
+        const { data, error } = await client
+          .from('drawer_expense_requests')
+          .select('id, amount, item_note, created_at')
+          .eq('worker_id', workerInfo.worker_id)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false });
+        if (error) {
+          expenseBox.replaceChildren(
+            H.el('div', { text: 'Gagal memuat belanja laci: ' + error.message, style: { fontSize: '12px', color: '#dc2626' } })
+          );
+          refreshSummary(false);
+          return;
+        }
+        pendingExpenses = Array.isArray(data) ? data : [];
+        renderExpenses();
+      } catch (_e) {
+        expenseBox.replaceChildren(
+          H.el('div', { text: 'Koneksi gagal saat memuat belanja laci.', style: { fontSize: '12px', color: '#dc2626' } })
+        );
+        refreshSummary(false);
+      }
+    })();
+
     saveBtn.addEventListener('click', async () => {
-      const amt = Math.round(Number(amountInput.value || 0));
-      if (!Number.isFinite(amt) || amt <= 0) {
-        errEl.textContent = 'Masukkan nominal setoran lebih dari 0.';
+      const cashAmt = Math.round(Number(amountInput.value || 0));
+      const expenseIds = Array.from(selectedIds);
+      if (!Number.isFinite(cashAmt) || cashAmt < 0) {
+        errEl.textContent = 'Nominal setoran tidak boleh negatif.';
         return;
       }
+      if (cashAmt === 0 && expenseIds.length === 0) {
+        errEl.textContent = 'Isi nominal setoran atau centang minimal 1 belanja laci.';
+        return;
+      }
+
       saveBtn.disabled = true;
       saveBtn.textContent = 'Menyimpan...';
       errEl.textContent = '';
+
       try {
-        const { error } = await client.rpc('record_cash_deposit', {
+        const { error } = await client.rpc('settle_worker_drawer', {
           p_worker_id: workerInfo.worker_id,
-          p_amount: amt,
+          p_cash_amount: cashAmt,
+          p_expense_ids: expenseIds,
           p_note: noteInput.value.trim() || null
         });
         if (error) {
-          errEl.textContent = error.message || 'Gagal menyimpan setoran.';
+          errEl.textContent = error.message || 'Gagal menyimpan rekonsiliasi setoran.';
           saveBtn.disabled = false;
-          saveBtn.textContent = 'Simpan Setoran';
+          saveBtn.textContent = 'Simpan Rekonsiliasi & Setoran';
           return;
         }
         overlay.remove();
@@ -920,11 +1053,10 @@
       } catch (_e) {
         errEl.textContent = 'Koneksi terputus saat menyimpan setoran.';
         saveBtn.disabled = false;
-        saveBtn.textContent = 'Simpan Setoran';
+        saveBtn.textContent = 'Simpan Rekonsiliasi & Setoran';
       }
     });
   }
-
   function buildUnremittedNode(unremittedAmt, workerId, labelName, isAdmin, workerInfo, onAfterSave) {
     const btns = [
       H.el('button', {
