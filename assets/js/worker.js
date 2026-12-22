@@ -744,21 +744,13 @@
     });
   }
 
-  function buildMethodBreakdownNode(mb) {
+    function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
-  { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
-    return H.el('div', {
-      style: {
-        display: 'grid',
-        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-        gap: '6px',
-        marginTop: '8px',
-        padding: '8px 10px',
-        borderRadius: '12px',
-        background: 'rgba(255, 255, 255, 0.10)',
-        border: '1px solid rgba(255, 255, 255, 0.14)'
-      }
-    }, items.map((it, idx) =>
+    const items = [
+      { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
+      { label: 'QRIS', val: displayMoney(mb.qris) },
+      { label: 'Transfer', val: displayMoney(mb.transfer) }
+    ];
       H.el('div', {
         style: {
           minWidth: '0',
