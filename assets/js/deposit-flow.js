@@ -888,10 +888,10 @@
           .order('created_at', { ascending: true })
       ]);
 
-      if (reqRes.error || !reqRes.data) {
+       if (reqRes.error || !reqRes.data || expRes.error) {
         sheet.bodyEl.replaceChildren(
-          H.el('div', { className: 'dep-err', text: 'Gagal memuat ajuan setoran.' }),
-          H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Tutup', onClick: () => sheet.close() })
+          H.el('div', { className: 'dep-err', text: expRes.error ? 'Gagal memuat rincian belanja laci.' : 'Gagal memuat ajuan setoran.' }),
+          H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Coba lagi', onClick: () => { sheet.close(); openReviewModal(opts); } })
         );
         return;
       }
@@ -918,19 +918,14 @@
         return;
       }
 
-      const currentBalance = Math.round(Number(fresh.info.unremitted_amount || 0));
+            const currentBalance = Math.round(Number(fresh.info.unremitted_amount || 0));
       const expenses = Array.isArray(expRes.data) ? expRes.data.filter((e) => e.status === 'pending') : [];
-      const selectedIds = new Set(expenses.map((e) => e.id));
+      const approvedExpIds = expenses.map((e) => e.id).sort();
+      const expTotal = expenses.reduce((acc, e) => acc + Math.round(Number(e.amount || 0)), 0);
       let reviewKey = null;
       let reviewSig = null;
 
-      function selectedExpTotal() {
-        return expenses
-          .filter((e) => selectedIds.has(e.id))
-          .reduce((acc, e) => acc + Math.round(Number(e.amount || 0)), 0);
-      }
-
-      const initRecommended = Math.max(0, Math.min(currentBalance, currentBalance - selectedExpTotal()));
+      const initRecommended = Math.max(0, Math.min(currentBalance, currentBalance - expTotal));
       const cashInput = H.el('input', {
         type: 'text',
         inputMode: 'numeric',
@@ -951,22 +946,24 @@
       const approveBtn = H.el('button', { type: 'button', className: 'dep-btn is-primary', text: 'Setujui & Simpan Setoran' });
       const rejectBtn = H.el('button', { type: 'button', className: 'dep-btn is-danger', text: 'Tolak Ajuan' });
 
-      function updateLive(syncInput) {
-        const expSum = selectedExpTotal();
-        const recommended = Math.max(0, currentBalance - expSum);
-        if (syncInput) cashInput.value = String(recommended);
-
+      function updateLive() {
+        const recommended = Math.max(0, currentBalance - expTotal);
         const parsedCash = H.parseRupiahInput(cashInput.value, 0, 1000000000);
         const cashVal = parsedCash.valid ? parsedCash.value : 0;
-        const sisa = currentBalance - (cashVal + expSum);
-        const selisihAjuan = cashVal - Math.max(0, Number(req.expected_cash_amount || 0) - expSum);
+        const sisa = currentBalance - (cashVal + expTotal);
+        const selisihAjuan = cashVal - Math.max(0, Number(req.expected_cash_amount || 0) - expTotal);
 
         liveBox.className = sisa < 0 ? 'dep-box is-danger' : (selisihAjuan !== 0 ? 'dep-box is-warn' : 'dep-box is-highlight');
-        liveBox.replaceChildren(
-          H.el('div', { className: 'dep-kv' }, [
-            H.el('span', { className: 'dep-kv-label', text: 'Belanja disetujui' }),
-            H.el('span', { className: 'dep-kv-val', text: H.formatRupiah(expSum) })
-          ]),
+        const liveRows = [];
+        if (expTotal > 0) {
+          liveRows.push(
+            H.el('div', { className: 'dep-kv' }, [
+              H.el('span', { className: 'dep-kv-label', text: 'Potongan belanja barista' }),
+              H.el('span', { className: 'dep-kv-val', text: H.formatRupiah(expTotal) })
+            ])
+          );
+        }
+        liveRows.push(
           H.el('div', { className: 'dep-kv' }, [
             H.el('span', { className: 'dep-kv-label', text: 'Rekomendasi uang fisik' }),
             H.el('span', { className: 'dep-kv-val', text: H.formatRupiah(recommended) })
@@ -987,32 +984,33 @@
             })
           ])
         );
+        liveBox.replaceChildren(...liveRows);
       }
 
-      const expContainer = H.el('div', { className: 'dep-box', style: { padding: '4px 10px', gap: '0' } });
+      const expContainer = H.el('div', { className: 'dep-box', style: { padding: '6px 10px', gap: '4px' } });
       if (expenses.length === 0) {
-        expContainer.appendChild(H.el('div', { className: 'dep-hint', style: { padding: '6px 0' }, text: 'Tidak ada item belanja laci (setoran tunai penuh).' }));
+        expContainer.appendChild(H.el('div', { className: 'dep-hint', style: { padding: '4px 0' }, text: 'Tidak ada potongan belanja laci (setoran tunai penuh).' }));
       } else {
         expenses.forEach((item) => {
-          const cb = H.el('input', { type: 'checkbox', checked: true });
-          cb.addEventListener('change', () => {
-            if (cb.checked) selectedIds.add(item.id);
-            else selectedIds.delete(item.id);
-            updateLive(true);
-          });
           expContainer.appendChild(
-            H.el('label', { className: 'dep-check-row' }, [
-              H.el('span', { className: 'dep-check-left' }, [
-                cb,
-                H.el('span', { text: item.item_note || 'Belanja', style: { wordBreak: 'break-word' } })
-              ]),
-              H.el('strong', { text: H.formatRupiah(item.amount), style: { whiteSpace: 'nowrap' } })
+            H.el('div', { className: 'dep-kv' }, [
+              H.el('span', { className: 'dep-kv-label', text: item.item_note || 'Belanja', style: { wordBreak: 'break-word', color: '#0F172A' } }),
+              H.el('strong', { text: H.formatRupiah(item.amount), style: { whiteSpace: 'nowrap', fontSize: '13px' } })
             ])
           );
         });
+        expContainer.appendChild(
+          H.el('div', { className: 'dep-kv is-total' }, [
+            H.el('span', { className: 'dep-kv-label', style: { fontWeight: '700' }, text: 'Total belanja laci' }),
+            H.el('span', { className: 'dep-kv-val', text: H.formatRupiah(expTotal) })
+          ])
+        );
+        expContainer.appendChild(
+          H.el('div', { className: 'dep-hint', text: 'Dikelola barista. Jika ada catatan belanja yang salah, tekan Tolak Ajuan agar barista perbaiki & ajukan ulang.' })
+        );
       }
 
-      cashInput.addEventListener('input', () => updateLive(false));
+      cashInput.addEventListener('input', updateLive);
 
       approveBtn.addEventListener('click', async () => {
         errEl.textContent = '';
@@ -1022,20 +1020,18 @@
           return;
         }
         const cashAmt = parsedCash.value;
-        const approvedIds = Array.from(selectedIds).sort();
-        const expSum = selectedExpTotal();
 
-        if (cashAmt === 0 && approvedIds.length === 0) {
-          errEl.textContent = 'Isi nominal uang fisik diterima atau centang minimal 1 belanja laci.';
+        if (cashAmt === 0 && approvedExpIds.length === 0) {
+          errEl.textContent = 'Nominal uang fisik diterima harus lebih dari Rp0.';
           return;
         }
-        if (cashAmt + expSum > currentBalance) {
-          errEl.textContent = 'Total uang fisik + belanja (' + H.formatRupiah(cashAmt + expSum) + ') melebihi saldo sekarang (' + H.formatRupiah(currentBalance) + ').';
+        if (cashAmt + expTotal > currentBalance) {
+          errEl.textContent = 'Total uang fisik + belanja (' + H.formatRupiah(cashAmt + expTotal) + ') melebihi saldo sekarang (' + H.formatRupiah(currentBalance) + '). Tekan Tolak Ajuan jika saldo berubah.';
           return;
         }
 
         const rNote = noteInput.value.trim();
-        const sig = JSON.stringify({ requestId, cashAmt, approvedIds, note: rNote });
+        const sig = JSON.stringify({ requestId, cashAmt, approvedIds: approvedExpIds, note: rNote });
         if (!reviewKey || reviewSig !== sig) {
           reviewKey = H.generateUuid();
           reviewSig = sig;
@@ -1051,7 +1047,7 @@
             p_request_id: requestId,
             p_idempotency_key: reviewKey,
             p_cash_amount: cashAmt,
-            p_approved_expense_ids: approvedIds,
+            p_approved_expense_ids: approvedExpIds,
             p_note: rNote || null
           });
           if (error) {
@@ -1136,7 +1132,7 @@
           req.worker_note ? H.el('div', { className: 'dep-hint', text: 'Catatan barista: ' + req.worker_note }) : null
         ]),
         H.el('div', {}, [
-          H.el('label', { className: 'dep-label', text: 'Item Belanja Laci (hapus centang jika tidak disetujui)' }),
+          H.el('label', { className: 'dep-label', text: 'Rincian Belanja Laci (diisi barista)' }),
           expContainer
         ]),
         H.el('div', {}, [
@@ -1153,7 +1149,7 @@
         rejectBtn
       );
 
-      updateLive(false);
+      updateLive();
     } catch (_e) {
       sheet.bodyEl.replaceChildren(
         H.el('div', { className: 'dep-err', text: 'Koneksi gagal saat membuka verifikasi.' }),
@@ -1412,7 +1408,7 @@
       })
     ];
 
-    if (isAdmin && isAll) {
+        if (isAdmin && isAll) {
       if (pendingCount > 0) {
         btns.push(
           H.el('button', {
@@ -1423,22 +1419,6 @@
               client,
               getProfileName,
               fmtMoney,
-              onDone: onAfterSave,
-              onToast
-            })
-          })
-        );
-      } else {
-        btns.push(
-          H.el('button', {
-            type: 'button',
-            className: 'dep-pill-btn is-solid',
-            text: 'Catat Setoran',
-            onClick: () => openPickWorkerModal({
-              client,
-              summaryList: summary ? summary.list : [],
-              fmtMoney,
-              getProfileName,
               onDone: onAfterSave,
               onToast
             })
@@ -1456,21 +1436,6 @@
               client,
               requestId: pendingReqId,
               workerName: labelName,
-              fmtMoney,
-              onDone: onAfterSave,
-              onToast
-            })
-          })
-        );
-      } else {
-        btns.push(
-          H.el('button', {
-            type: 'button',
-            className: 'dep-pill-btn is-solid',
-            text: 'Catat Setoran',
-            onClick: () => openManualDepositModal({
-              client,
-              workerInfo,
               fmtMoney,
               onDone: onAfterSave,
               onToast
@@ -1512,13 +1477,21 @@
       }
     }
 
+    const barSubText = approvedExp > 0
+      ? 'Sudah dikurangi belanja sah: ' + safeMoney(fmtMoney, approvedExp)
+      : (isAdmin && isAll && pendingCount === 0)
+        ? 'Belum ada ajuan setoran dari barista.'
+        : (isAdmin && !isAll && !pendingReqId && amt > 0)
+          ? 'Menunggu barista mengajukan setoran.'
+          : '';
+
     const barChildren = [
       H.el('div', { className: 'dep-bar-top' }, [
         H.el('div', { style: { minWidth: '0' } }, [
           H.el('div', { className: 'dep-bar-label', text: isAll ? 'Belum Disetor (Semua Toko)' : 'Belum Disetor (Akumulasi)' }),
           H.el('div', { className: 'dep-bar-val', text: safeMoney(fmtMoney, amt) }),
-          approvedExp > 0
-            ? H.el('div', { className: 'dep-bar-sub', text: 'Sudah dikurangi belanja sah: ' + safeMoney(fmtMoney, approvedExp) })
+          barSubText
+            ? H.el('div', { className: 'dep-bar-sub', text: barSubText })
             : null
         ]),
         H.el('div', { className: 'dep-bar-actions' }, btns)

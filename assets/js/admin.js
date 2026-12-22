@@ -460,26 +460,6 @@
         : null
     ];
 
-    const unpaidAll = Number(data.unpaid_count_all_time || 0);
-    nodes.push(
-      H.el('div', { className: 'sc-footer-link' }, [
-        H.el('span', {
-          text:
-            unpaidAll > 0
-              ? 'Piutang aktif semua hari: ' + displayMoney(data.receivable_all_time) + ' (' + unpaidAll + ' nota)'
-              : 'Tidak ada piutang aktif saat ini.'
-        }),
-        unpaidAll > 0
-          ? H.el('button', {
-              type: 'button',
-              className: 'sc-link-btn',
-              text: 'Lihat',
-              onClick: () => switchSection('debt')
-            })
-          : null
-      ])
-    );
-
     dom.dashSummaryCard.replaceChildren(...nodes.filter(Boolean));
     render7DayChart(Array.isArray(data.last_7_days) ? data.last_7_days : [], data.date);
   }
