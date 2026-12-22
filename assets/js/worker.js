@@ -746,11 +746,7 @@
 
   function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
-    const items = [
-      { label: 'Uang Laci', val: displayMoney(mb.cash) },
-      { label: 'QRIS', val: displayMoney(mb.qris) },
-      { label: 'Transfer', val: displayMoney(mb.transfer) }
-    ];
+  { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
     return H.el('div', {
       style: {
         display: 'grid',
