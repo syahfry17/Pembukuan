@@ -431,7 +431,7 @@
       ]),
       buildMethodBreakdownNode(state.lastMethodBreakdown),
       state.lastUnremitted && state.lastUnremitted.ok
-        ? buildUnremittedNode(state.lastUnremitted.total, 'all', 'Semua Toko', false, null, loadDashSummary)
+        ? buildUnremittedNode(state.lastUnremitted.total, 'all', 'Semua Toko', true, { worker_id: null, full_name: 'Pilih Barista', unremitted_amount: state.lastUnremitted.total }, loadDashSummary)
         : null
     ];
 
