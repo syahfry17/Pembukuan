@@ -778,40 +778,47 @@
   }
 
   function openDrawerExpenseModal(client, workerInfo, onDone) {
-    const noteInput = H.el('input', {
-      type: 'text',
-      placeholder: 'Contoh: Gula 1 kg, es batu, susu',
-      maxLength: 240,
-      style: {
-        width: '100%',
-        padding: '10px 12px',
-        borderRadius: '10px',
-        border: '1px solid #cbd5e1',
-        fontSize: '14px',
-        boxSizing: 'border-box'
-      }
+    const accumAmt = Math.max(0, Math.round(Number((workerInfo && workerInfo.unremitted_amount) || 0)));
+    const rows = [{ note: '', amount: '' }];
+
+    const itemsWrap = H.el('div', {
+      style: { display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '8px' }
     });
 
-    const amountInput = H.el('input', {
-      type: 'number',
-      min: '100',
-      step: '100',
-      placeholder: 'Contoh: 5000',
+    const summaryEl = H.el('div', {
       style: {
-        width: '100%',
-        padding: '10px 12px',
+        fontSize: '12px',
+        color: '#334155',
+        background: '#f1f5f9',
         borderRadius: '10px',
-        border: '1px solid #cbd5e1',
-        fontSize: '14px',
-        boxSizing: 'border-box'
+        padding: '8px 10px',
+        marginBottom: '8px',
+        lineHeight: '1.5'
       }
     });
 
     const errEl = H.el('div', { style: { fontSize: '12px', color: '#dc2626', minHeight: '16px', marginBottom: '6px' } });
 
+    const addRowBtn = H.el('button', {
+      type: 'button',
+      text: '+ Tambah Item Belanja',
+      style: {
+        width: '100%',
+        padding: '8px',
+        borderRadius: '10px',
+        border: '1px dashed #94a3b8',
+        background: '#f8fafc',
+        color: '#0f172a',
+        fontWeight: '700',
+        fontSize: '12px',
+        cursor: 'pointer',
+        marginBottom: '8px'
+      }
+    });
+
     const saveBtn = H.el('button', {
       type: 'button',
-      text: 'Kirim Catatan Belanja',
+      text: 'Kirim Ajukan Setoran',
       style: {
         width: '100%',
         padding: '11px',
@@ -825,33 +832,153 @@
       }
     });
 
-    const overlay = openSimpleOverlay('Catatan Belanja Laci · ' + (workerInfo && workerInfo.full_name ? workerInfo.full_name : 'Barista'), [
+    function calcTotalExpense() {
+      return rows.reduce((sum, r) => {
+        const n = Math.round(Number(r.amount || 0));
+        return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+      }, 0);
+    }
+
+    function updateSummary() {
+      const totalExp = calcTotalExpense();
+      const estNet = Math.max(0, accumAmt - totalExp);
+      summaryEl.textContent =
+        'Total Belanja: ' + displayMoney(totalExp) +
+        ' · Perkiraan Setor Bersih: ' + displayMoney(estNet);
+    }
+
+    function renderRows() {
+      itemsWrap.replaceChildren();
+      rows.forEach((row, idx) => {
+        const noteInp = H.el('input', {
+          type: 'text',
+          placeholder: idx === 0 ? '1 kg gula' : 'Es batu / Biji kopi / Susu',
+          maxLength: 160,
+          value: row.note,
+          style: {
+            flex: '1.6',
+            minWidth: '0',
+            padding: '8px 10px',
+            borderRadius: '9px',
+            border: '1px solid #cbd5e1',
+            fontSize: '13px',
+            boxSizing: 'border-box'
+          }
+        });
+        const amtInp = H.el('input', {
+          type: 'number',
+          min: '100',
+          step: '100',
+          placeholder: 'Rp',
+          value: row.amount,
+          style: {
+            flex: '0.9',
+            minWidth: '0',
+            padding: '8px 10px',
+            borderRadius: '9px',
+            border: '1px solid #cbd5e1',
+            fontSize: '13px',
+            boxSizing: 'border-box'
+          }
+        });
+
+        noteInp.addEventListener('input', () => { rows[idx].note = noteInp.value; });
+        amtInp.addEventListener('input', () => {
+          rows[idx].amount = amtInp.value;
+          updateSummary();
+        });
+
+        const line = H.el('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, [noteInp, amtInp]);
+
+        if (rows.length > 1) {
+          const delBtn = H.el('button', {
+            type: 'button',
+            text: 'x',
+            style: {
+              border: '1px solid #e2e8f0',
+              background: '#fff',
+              color: '#dc2626',
+              borderRadius: '8px',
+              padding: '7px 9px',
+              fontWeight: '700',
+              cursor: 'pointer'
+            }
+          });
+          delBtn.addEventListener('click', () => {
+            rows.splice(idx, 1);
+            renderRows();
+          });
+          line.appendChild(delBtn);
+        }
+
+        itemsWrap.appendChild(line);
+      });
+      updateSummary();
+    }
+
+    addRowBtn.addEventListener('click', () => {
+      rows.push({ note: '', amount: '' });
+      renderRows();
+    });
+
+    renderRows();
+
+    const lockedAmountInput = H.el('input', {
+      type: 'text',
+      readOnly: true,
+      value: displayMoney(accumAmt),
+      style: {
+        width: '100%',
+        padding: '10px 12px',
+        borderRadius: '10px',
+        border: '1px solid #cbd5e1',
+        background: '#f1f5f9',
+        color: '#0f172a',
+        fontWeight: '700',
+        fontSize: '14px',
+        boxSizing: 'border-box'
+      }
+    });
+
+    const overlay = openSimpleOverlay('Ajukan Setoran · ' + (workerInfo && workerInfo.full_name ? workerInfo.full_name : 'Barista'), [
       H.el('div', {
-        text: 'Dicatat sebagai pengajuan (pending). Jumlah setoran final tetap disahkan CEO.',
+        text: 'Jumlah setoran terkunci sesuai akumulasi. Verifikasi & pengesahan final tetap di CEO.',
         style: { fontSize: '12px', color: '#475569', marginBottom: '8px' }
       }),
       H.el('div', { style: { marginBottom: '8px' } }, [
-        H.el('div', { text: 'Item / Keterangan Belanja', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
-        noteInput
+        H.el('div', { text: 'Jumlah Setoran (Terkunci)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+        lockedAmountInput
       ]),
-      H.el('div', { style: { marginBottom: '8px' } }, [
-        H.el('div', { text: 'Nominal Belanja (Rp)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
-        amountInput
-      ]),
+      H.el('div', { text: 'Catatan Belanja Laci', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+      itemsWrap,
+      addRowBtn,
+      summaryEl,
       errEl,
       saveBtn
     ]);
 
     saveBtn.addEventListener('click', async () => {
-      const itemNote = noteInput.value.trim();
-      const amt = Math.round(Number(amountInput.value || 0));
-      if (itemNote.length < 3) {
-        errEl.textContent = 'Isi keterangan belanja minimal 3 karakter.';
+      const validRows = rows
+        .map((r) => ({
+          item_note: String(r.note || '').trim(),
+          amount: Math.round(Number(r.amount || 0))
+        }))
+        .filter((r) => r.item_note.length >= 2 || r.amount > 0);
+
+      if (!validRows.length) {
+        errEl.textContent = 'Isi minimal 1 item belanja dan nominalnya.';
         return;
       }
-      if (!Number.isFinite(amt) || amt <= 0) {
-        errEl.textContent = 'Masukkan nominal belanja lebih dari 0.';
-        return;
+
+      for (const r of validRows) {
+        if (r.item_note.length < 2) {
+          errEl.textContent = 'Setiap item belanja harus punya nama/keterangan.';
+          return;
+        }
+        if (!Number.isFinite(r.amount) || r.amount <= 0) {
+          errEl.textContent = 'Nominal belanja "' + r.item_note + '" harus lebih dari 0.';
+          return;
+        }
       }
 
       saveBtn.disabled = true;
@@ -864,32 +991,34 @@
         if (userErr || !uid) {
           errEl.textContent = 'Sesi login tidak valid.';
           saveBtn.disabled = false;
-          saveBtn.textContent = 'Kirim Catatan Belanja';
+          saveBtn.textContent = 'Kirim Ajukan Setoran';
           return;
         }
 
+        const payload = validRows.map((r) => ({
+          worker_id: uid,
+          amount: r.amount,
+          item_note: r.item_note + ' [Akumulasi ' + accumAmt + ']',
+          status: 'pending'
+        }));
+
         const { error } = await client
           .from('drawer_expense_requests')
-          .insert({
-            worker_id: uid,
-            amount: amt,
-            item_note: itemNote,
-            status: 'pending'
-          });
+          .insert(payload);
 
         if (error) {
-          errEl.textContent = error.message || 'Gagal mengirim catatan belanja.';
+          errEl.textContent = error.message || 'Gagal mengirim ajuan setoran.';
           saveBtn.disabled = false;
-          saveBtn.textContent = 'Kirim Catatan Belanja';
+          saveBtn.textContent = 'Kirim Ajukan Setoran';
           return;
         }
 
         overlay.remove();
         if (typeof onDone === 'function') onDone();
       } catch (_e) {
-        errEl.textContent = 'Koneksi terputus saat mengirim catatan.';
+        errEl.textContent = 'Koneksi terputus saat mengirim ajuan.';
         saveBtn.disabled = false;
-        saveBtn.textContent = 'Kirim Catatan Belanja';
+        saveBtn.textContent = 'Kirim Ajukan Setoran';
       }
     });
   }
@@ -918,7 +1047,7 @@
     if (!isAdmin) {
       const expBtn = H.el('button', {
         type: 'button',
-        text: 'Catatan Belanja',
+        text: 'Ajukan Setoran',
         style: {
           border: 'none',
           background: 'rgba(255,255,255,0.92)',
