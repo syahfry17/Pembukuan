@@ -400,8 +400,10 @@
             state.lastSummaryWorkerId,
             state.lastUnremitted.byWorker[state.lastSummaryWorkerId].full_name,
             false,
-            null,
-            null
+            state.lastUnremitted.byWorker[state.lastSummaryWorkerId],
+            () => {
+              if (typeof loadSummary === 'function') loadSummary();
+            }
           )
         : ''
     ];
@@ -775,6 +777,123 @@
     });
   }
 
+  function openDrawerExpenseModal(client, workerInfo, onDone) {
+    const noteInput = H.el('input', {
+      type: 'text',
+      placeholder: 'Contoh: Gula 1 kg, es batu, susu',
+      maxLength: 240,
+      style: {
+        width: '100%',
+        padding: '10px 12px',
+        borderRadius: '10px',
+        border: '1px solid #cbd5e1',
+        fontSize: '14px',
+        boxSizing: 'border-box'
+      }
+    });
+
+    const amountInput = H.el('input', {
+      type: 'number',
+      min: '100',
+      step: '100',
+      placeholder: 'Contoh: 5000',
+      style: {
+        width: '100%',
+        padding: '10px 12px',
+        borderRadius: '10px',
+        border: '1px solid #cbd5e1',
+        fontSize: '14px',
+        boxSizing: 'border-box'
+      }
+    });
+
+    const errEl = H.el('div', { style: { fontSize: '12px', color: '#dc2626', minHeight: '16px', marginBottom: '6px' } });
+
+    const saveBtn = H.el('button', {
+      type: 'button',
+      text: 'Kirim Catatan Belanja',
+      style: {
+        width: '100%',
+        padding: '11px',
+        borderRadius: '12px',
+        border: 'none',
+        background: '#0f766e',
+        color: '#ffffff',
+        fontWeight: '700',
+        fontSize: '14px',
+        cursor: 'pointer'
+      }
+    });
+
+    const overlay = openSimpleOverlay('Catatan Belanja Laci · ' + (workerInfo && workerInfo.full_name ? workerInfo.full_name : 'Barista'), [
+      H.el('div', {
+        text: 'Dicatat sebagai pengajuan (pending). Jumlah setoran final tetap disahkan CEO.',
+        style: { fontSize: '12px', color: '#475569', marginBottom: '8px' }
+      }),
+      H.el('div', { style: { marginBottom: '8px' } }, [
+        H.el('div', { text: 'Item / Keterangan Belanja', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+        noteInput
+      ]),
+      H.el('div', { style: { marginBottom: '8px' } }, [
+        H.el('div', { text: 'Nominal Belanja (Rp)', style: { fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: '#334155' } }),
+        amountInput
+      ]),
+      errEl,
+      saveBtn
+    ]);
+
+    saveBtn.addEventListener('click', async () => {
+      const itemNote = noteInput.value.trim();
+      const amt = Math.round(Number(amountInput.value || 0));
+      if (itemNote.length < 3) {
+        errEl.textContent = 'Isi keterangan belanja minimal 3 karakter.';
+        return;
+      }
+      if (!Number.isFinite(amt) || amt <= 0) {
+        errEl.textContent = 'Masukkan nominal belanja lebih dari 0.';
+        return;
+      }
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Mengirim...';
+      errEl.textContent = '';
+
+      try {
+        const { data: userData, error: userErr } = await client.auth.getUser();
+        const uid = userData && userData.user ? userData.user.id : null;
+        if (userErr || !uid) {
+          errEl.textContent = 'Sesi login tidak valid.';
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Kirim Catatan Belanja';
+          return;
+        }
+
+        const { error } = await client
+          .from('drawer_expense_requests')
+          .insert({
+            worker_id: uid,
+            amount: amt,
+            item_note: itemNote,
+            status: 'pending'
+          });
+
+        if (error) {
+          errEl.textContent = error.message || 'Gagal mengirim catatan belanja.';
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Kirim Catatan Belanja';
+          return;
+        }
+
+        overlay.remove();
+        if (typeof onDone === 'function') onDone();
+      } catch (_e) {
+        errEl.textContent = 'Koneksi terputus saat mengirim catatan.';
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Kirim Catatan Belanja';
+      }
+    });
+  }
+
   function buildUnremittedNode(unremittedAmt, workerId, labelName, isAdmin, workerInfo, onAfterSave) {
     const btns = [
       H.el('button', {
@@ -795,6 +914,27 @@
     btns[0].addEventListener('click', () => {
       openDepositHistoryModal(state.client, workerId, labelName);
     });
+
+    if (!isAdmin) {
+      const expBtn = H.el('button', {
+        type: 'button',
+        text: 'Catatan Belanja',
+        style: {
+          border: 'none',
+          background: 'rgba(255,255,255,0.92)',
+          color: '#0f172a',
+          fontSize: '11px',
+          fontWeight: '700',
+          padding: '5px 10px',
+          borderRadius: '999px',
+          cursor: 'pointer'
+        }
+      });
+      expBtn.addEventListener('click', () => {
+        openDrawerExpenseModal(state.client, workerInfo || { worker_id: workerId, full_name: labelName }, onAfterSave);
+      });
+      btns.push(expBtn);
+    }
 
     if (isAdmin && workerInfo) {
       const depBtn = H.el('button', {
