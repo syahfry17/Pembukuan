@@ -888,7 +888,7 @@
           .order('created_at', { ascending: true })
       ]);
 
-       if (reqRes.error || !reqRes.data || expRes.error) {
+      if (reqRes.error || !reqRes.data || expRes.error) {
         sheet.bodyEl.replaceChildren(
           H.el('div', { className: 'dep-err', text: expRes.error ? 'Gagal memuat rincian belanja laci.' : 'Gagal memuat ajuan setoran.' }),
           H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Coba lagi', onClick: () => { sheet.close(); openReviewModal(opts); } })
@@ -918,10 +918,13 @@
         return;
       }
 
-            const currentBalance = Math.round(Number(fresh.info.unremitted_amount || 0));
+      const currentBalance = Math.round(Number(fresh.info.unremitted_amount || 0));
       const expenses = Array.isArray(expRes.data) ? expRes.data.filter((e) => e.status === 'pending') : [];
       const approvedExpIds = expenses.map((e) => e.id).sort();
-      const expTotal = expenses.reduce((acc, e) => acc + Math.round(Number(e.amount || 0)), 0);
+      const expTotal = expenses.reduce((acc, e) => {
+        const amt = Number(e.amount);
+        return acc + (Number.isFinite(amt) && amt > 0 ? Math.round(amt) : 0);
+      }, 0);
       let reviewKey = null;
       let reviewSig = null;
 
@@ -1408,7 +1411,7 @@
       })
     ];
 
-        if (isAdmin && isAll) {
+    if (isAdmin && isAll) {
       if (pendingCount > 0) {
         btns.push(
           H.el('button', {

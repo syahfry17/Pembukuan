@@ -460,6 +460,7 @@
         : null
     ];
 
+
     dom.dashSummaryCard.replaceChildren(...nodes.filter(Boolean));
     render7DayChart(Array.isArray(data.last_7_days) ? data.last_7_days : [], data.date);
   }
@@ -701,10 +702,10 @@
 
   // Modul setor & verifikasi ajuan kini dikelola di assets/js/deposit-flow.js (window.BKDeposit)
 
-    function buildMethodBreakdownNode(mb) {
+  function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
     const items = [
-      { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
+      { label: 'Uang Laci', val: displayMoney(mb.cash) },
       { label: 'QRIS', val: displayMoney(mb.qris) },
       { label: 'Transfer', val: displayMoney(mb.transfer) }
     ];

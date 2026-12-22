@@ -425,24 +425,6 @@
       );
     }
 
-    if (Number(data.receivable_all_time || 0) > 0) {
-      children.push(
-        H.el('div', { className: 'sc-footer-link' }, [
-          H.el('span', {
-            text:
-              'Total piutang aktif semua hari: ' +
-              displayMoney(data.receivable_all_time) +
-              ' (' + Number(data.unpaid_count_all_time || 0) + ' nota)'
-          }),
-          H.el('button', {
-            type: 'button',
-            className: 'sc-link-btn',
-            text: 'Lihat',
-            onClick: () => switchTab('debt')
-          })
-        ])
-      );
-    }
 
     dom.summaryCard.replaceChildren(...children.filter(Boolean));
   }
@@ -744,10 +726,10 @@
     });
   }
 
-      function buildMethodBreakdownNode(mb) {
+  function buildMethodBreakdownNode(mb) {
     if (!mb || !mb.ok) return null;
     const items = [
-      { label: 'Tunai Masuk', val: displayMoney(mb.cash) },
+      { label: 'Uang Laci', val: displayMoney(mb.cash) },
       { label: 'QRIS', val: displayMoney(mb.qris) },
       { label: 'Transfer', val: displayMoney(mb.transfer) }
     ];
