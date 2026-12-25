@@ -851,13 +851,18 @@
       data.forEach((p) => {
         let entry = metaMap.get(p.transaction_id);
         if (!entry) {
-          entry = { methods: new Set(), crossShift: false };
+          entry = { methods: new Set(), crossShift: false, viaOwner: false };
           metaMap.set(p.transaction_id, entry);
         }
         entry.methods.add(p.payment_method || 'cash');
         const creator = creatorByTx.get(p.transaction_id);
         if (p.received_by && creator && p.received_by !== creator) {
-          entry.crossShift = true;
+          const recProf = state.profilesById.get(p.received_by);
+          if (recProf && recProf.role === 'super_admin') {
+            entry.viaOwner = true;
+          } else {
+            entry.crossShift = true;
+          }
         }
       });
     } catch (_err) {
@@ -952,8 +957,14 @@
         const ageDays = isDebt ? H.debtAgeDaysWib(tx.created_at) : 0;
         const isOverdue = isDebt && ageDays >= 30;
         const meta = payMetaByTx.get(tx.id);
+        const paidByProf = tx.paid_by ? state.profilesById.get(tx.paid_by) : null;
+        const isViaOwner = Boolean(
+          (meta && meta.viaOwner) ||
+          (tx.paid_by && tx.paid_by !== tx.created_by && paidByProf && paidByProf.role === 'super_admin')
+        );
         const isCrossShift = Boolean(
-          (tx.paid_by && tx.paid_by !== tx.created_by) || (meta && meta.crossShift)
+          (meta && meta.crossShift) ||
+          (tx.paid_by && tx.paid_by !== tx.created_by && !(paidByProf && paidByProf.role === 'super_admin'))
         );
 
         const cardChildren = [
@@ -996,6 +1007,9 @@
         cardChildren.push(H.el('div', { className: 'tx-meta-row' }, bottomRow));
 
         const pills = [];
+        if (isViaOwner) {
+          pills.push(H.el('span', { className: 'meta-pill meta-pill--owner', text: 'Via Owner' }));
+        }
         if (isCrossShift) {
           pills.push(H.el('span', { className: 'meta-pill meta-pill--cross', text: 'Lintas shift' }));
         }
@@ -1819,7 +1833,15 @@
                           ' · ' + H.formatDateTimeWib(p.received_at)
                       }),
                       !isVoid && p.received_by && p.received_by !== tx.created_by
-                        ? H.el('span', { className: 'meta-pill meta-pill--cross', style: { marginTop: '4px', display: 'inline-flex' }, text: 'Lintas shift' })
+                        ? (function () {
+                            const recProf = state.profilesById.get(p.received_by);
+                            const isOwner = Boolean(recProf && recProf.role === 'super_admin');
+                            return H.el('span', {
+                              className: isOwner ? 'meta-pill meta-pill--owner' : 'meta-pill meta-pill--cross',
+                              style: { marginTop: '4px', display: 'inline-flex' },
+                              text: isOwner ? 'Via Owner' : 'Lintas shift'
+                            });
+                          })()
                         : null,
                       p.note
                         ? H.el('div', { className: 'hint-text', text: 'Catatan: ' + p.note })

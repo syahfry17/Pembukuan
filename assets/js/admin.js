@@ -904,13 +904,18 @@
       data.forEach((p) => {
         let entry = metaMap.get(p.transaction_id);
         if (!entry) {
-          entry = { methods: new Set(), crossShift: false };
+          entry = { methods: new Set(), crossShift: false, viaOwner: false };
           metaMap.set(p.transaction_id, entry);
         }
         entry.methods.add(p.payment_method || 'cash');
         const creator = creatorByTx.get(p.transaction_id);
         if (p.received_by && creator && p.received_by !== creator) {
-          entry.crossShift = true;
+          const recProf = state.profilesById.get(p.received_by);
+          if (recProf && recProf.role === 'super_admin') {
+            entry.viaOwner = true;
+          } else {
+            entry.crossShift = true;
+          }
         }
       });
     } catch (_err) {
@@ -934,10 +939,19 @@
     const isDebt = tx.payment_status === 'unpaid' || tx.payment_status === 'partial';
     const ageDays = isDebt ? H.debtAgeDaysWib(tx.created_at) : 0;
     const isOverdue = isDebt && ageDays >= 30;
+    const paidByProf = tx.paid_by ? state.profilesById.get(tx.paid_by) : null;
+    const isViaOwner = Boolean(
+      (payMeta && payMeta.viaOwner) ||
+      (tx.paid_by && tx.paid_by !== tx.created_by && paidByProf && paidByProf.role === 'super_admin')
+    );
     const isCrossShift = Boolean(
-      (tx.paid_by && tx.paid_by !== tx.created_by) || (payMeta && payMeta.crossShift)
+      (payMeta && payMeta.crossShift) ||
+      (tx.paid_by && tx.paid_by !== tx.created_by && !(paidByProf && paidByProf.role === 'super_admin'))
     );
     const pills = [];
+    if (isViaOwner) {
+      pills.push(H.el('span', { className: 'meta-pill meta-pill--owner', text: 'Via Owner' }));
+    }
     if (isCrossShift) {
       pills.push(H.el('span', { className: 'meta-pill meta-pill--cross', text: 'Lintas shift' }));
     }
@@ -2396,7 +2410,15 @@
                         text: 'Diterima ' + getUserName(p.received_by) + ' · ' + H.paymentMethodLabel(p.payment_method) + ' · ' + H.formatDateTimeWib(p.received_at)
                       }),
                       !isVoid && p.received_by && p.received_by !== tx.created_by
-                        ? H.el('span', { className: 'meta-pill meta-pill--cross', style: { marginTop: '4px', display: 'inline-flex' }, text: 'Lintas shift' })
+                        ? (function () {
+                            const recProf = state.profilesById.get(p.received_by);
+                            const isOwner = Boolean(recProf && recProf.role === 'super_admin');
+                            return H.el('span', {
+                              className: isOwner ? 'meta-pill meta-pill--owner' : 'meta-pill meta-pill--cross',
+                              style: { marginTop: '4px', display: 'inline-flex' },
+                              text: isOwner ? 'Via Owner' : 'Lintas shift'
+                            });
+                          })()
                         : null,
                       p.note ? H.el('div', { className: 'hint-text', text: 'Catatan: ' + p.note }) : null,
                       isVoid && p.void_reason
@@ -3604,6 +3626,7 @@
       showBtn.disabled = true;
       saveBtn.textContent = 'Menyimpan...';
 
+      let savedData = null;
       try {
         const { data, error } = await state.client.rpc('confirm_qris_payment', {
           p_idempotency_key: state.payDraftKey,
@@ -3616,7 +3639,7 @@
           return;
         }
 
-        const resData = data || {
+        savedData = data || {
           transaction_number: tx.transaction_number,
           amount: activeTicket.base_amount,
           qris_unique_code: activeTicket.unique_code,
@@ -3630,13 +3653,10 @@
         closed = true;
         state.payDraftKey = null;
         state.payDraftSig = null;
-        state.modalBusy = false;
-        showToast('Pembayaran QRIS tersimpan', 'success');
-        Promise.resolve(refreshAfterMutation()).catch(() => {});
-        openQrisShareModal(resData);
       } catch (_err) {
         alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
         alertBox.hidden = false;
+        return;
       } finally {
         state.modalBusy = false;
         if (!confirmed && !closed) {
@@ -3653,6 +3673,30 @@
           }
           saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
         }
+      }
+
+      if (!savedData) return;
+
+      try {
+        showToast('Pembayaran QRIS tersimpan', 'success');
+      } catch (_toastErr) {
+        // Toast opsional
+      }
+      try {
+        if (typeof refreshCurrentSection === 'function') {
+          Promise.resolve(refreshCurrentSection()).catch(() => {});
+        }
+      } catch (_refreshErr) {
+        // Refresh latar tidak boleh membatalkan status sukses
+      }
+      try {
+        openQrisShareModal(savedData);
+      } catch (_uiErr) {
+        backBtn.disabled = false;
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Sudah Tersimpan';
+        alertBox.textContent = 'Pembayaran QRIS sudah tersimpan, tetapi layar bukti WA gagal dibuka. Tutup modal lalu segarkan halaman.';
+        alertBox.hidden = false;
       }
     });
 
