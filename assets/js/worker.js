@@ -2068,6 +2068,11 @@
     const baseAmt = Math.trunc(Number(resData.amount) || 0);
     const uniqueCode = Math.trunc(Number(resData.qris_unique_code) || 0);
     const totalPaid = Math.trunc(Number(resData.qris_total_amount) || (baseAmt + uniqueCode));
+    const txTotal = Math.trunc(Number(resData.total_amount) || 0);
+    const nominalLabel = typeof qrisWa.getNominalLabel === 'function'
+      ? qrisWa.getNominalLabel(baseAmt, remAfter, txTotal)
+      : (remAfter > 0 ? 'Nominal Cicilan' : 'Nominal Nota');
+    const showTotalNota = txTotal > 0 && (remAfter > 0 || (baseAmt > 0 && baseAmt < txTotal));
 
     const waMessage = qrisWa.buildQrisWaMessage({
       transactionNumber: resData.transaction_number,
@@ -2075,6 +2080,7 @@
       uniqueCode: uniqueCode,
       totalAmount: totalPaid,
       remainingAmount: remAfter,
+      totalTxAmount: txTotal,
       baristaName: resData.barista_name,
       receivedAt: resData.received_at
     });
@@ -2097,10 +2103,11 @@
       }
     }, [
       H.el('div', { text: 'Nota: ' + (resData.transaction_number || '-') }),
-      H.el('div', { text: 'Nominal Nota: ' + qrisWa.formatRupiah(baseAmt) }),
+      showTotalNota ? H.el('div', { text: 'Total Nota: ' + qrisWa.formatRupiah(txTotal) }) : null,
+      H.el('div', { text: nominalLabel + ': ' + qrisWa.formatRupiah(baseAmt) }),
       H.el('div', { text: 'Kode Unik: +' + qrisWa.formatRupiah(uniqueCode) }),
       H.el('div', { style: { fontWeight: '700' }, text: 'Total Dibayar (QRIS): ' + qrisWa.formatRupiah(totalPaid) })
-    ]);
+    ].filter(Boolean));
 
     const previewMsg = H.el('pre', {
       style: {
