@@ -3394,6 +3394,9 @@
     let reserveSeq = 0;
     let confirmed = false;
     let closed = false;
+    let qrisTimer = null;
+    let qrisExpiredOnce = false;
+    let saveAttempted = false;
 
     const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
 
@@ -3459,9 +3462,13 @@
       text: ''
     });
     const expiryDisplay = H.el('div', {
-      style: { fontSize: '12px', color: '#4b5563', marginBottom: '10px' },
-      text: ''
-    });
+      className: 'qris-timer',
+      role: 'status',
+      'aria-live': 'off'
+    }, [
+      H.el('span', { className: 'qris-timer-value', text: '' }),
+      H.el('span', { className: 'qris-timer-meta', text: '' })
+    ]);
     const previewBox = H.el('div', { className: 'qris-preview', hidden: true }, [
       H.el('div', { className: 'qris-label', text: 'Total yang harus dibayar (sudah termasuk kode unik)' }),
       amtDisplay,
@@ -3490,6 +3497,7 @@
       onClick: () => {
         closed = true;
         reserveSeq += 1;
+        stopQrisTimer();
         openDetailModal(tx.id);
       }
     });
@@ -3502,8 +3510,36 @@
       disabled: rem <= 0
     });
 
+    function stopQrisTimer() {
+      if (qrisTimer) {
+        qrisTimer.stop();
+        qrisTimer = null;
+      }
+    }
+
+    function enterGraceRetry(serverIso) {
+      previewBox.hidden = true;
+      previewBox.style.display = 'none';
+      showBtn.hidden = true;
+      showBtn.style.display = 'none';
+      showBtn.disabled = true;
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Coba Konfirmasi Lagi';
+      const batas = serverIso && global.BKQrisWa && typeof global.BKQrisWa.formatJamWib === 'function'
+        ? global.BKQrisWa.formatJamWib(serverIso)
+        : '';
+      alertBox.textContent = 'Waktu tampil QRIS habis, tetapi simpan sebelumnya sempat terputus. Tekan "Coba Konfirmasi Lagi"' + (batas ? ' sebelum pukul ' + batas : '') + ' (tidak akan tercatat ganda) atau cek riwayat nota.';
+      alertBox.hidden = false;
+    }
+
+    function getIdleShowLabel() {
+      return qrisExpiredOnce ? 'Buat QRIS Baru' : 'Tampilkan QRIS & Kode Unik';
+    }
+
     function hidePreview(resetDraft) {
+      stopQrisTimer();
       activeTicket = null;
+      saveAttempted = false;
       if (resetDraft) {
         state.payDraftKey = null;
         state.payDraftSig = null;
@@ -3512,8 +3548,28 @@
       previewBox.style.display = 'none';
       showBtn.hidden = false;
       showBtn.style.display = '';
+      showBtn.textContent = getIdleShowLabel();
       showBtn.disabled = rem <= 0;
       saveBtn.disabled = true;
+      saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+    }
+
+    function handleTimerExpire(info) {
+      if (confirmed || closed) return;
+      if (state.modalBusy) {
+        if (qrisTimer) qrisTimer.setWaitingText('Sisa waktu: 00:00 (Menunggu server...)');
+        return;
+      }
+      if (saveAttempted && info && info.serverExpiresAt && qrisTimer && !qrisTimer.isServerExpired()) {
+        enterGraceRetry(info.serverExpiresAt);
+        return;
+      }
+      qrisExpiredOnce = true;
+      hidePreview(true);
+      alertBox.textContent = saveAttempted
+        ? 'Waktu QRIS habis setelah simpan sempat terputus. Cek riwayat nota dulu — jika pembeli sudah transfer tetapi belum tercatat, hubungi Admin untuk cek mutasi.'
+        : 'Waktu QRIS 15 menit sudah habis. Jika pembeli belum transfer, tekan "Buat QRIS Baru". Jika sudah terlanjur transfer, jangan buat kode baru — hubungi Admin untuk cek mutasi.';
+      alertBox.hidden = false;
     }
 
     showBtn.addEventListener('click', async () => {
@@ -3530,8 +3586,8 @@
         alertBox.hidden = false;
         return;
       }
-      if (!global.BKQrisWa || typeof global.BKQrisWa.buildQrisWaMessage !== 'function') {
-        alertBox.textContent = 'Modul WhatsApp QRIS belum termuat. Muat ulang halaman.';
+      if (!global.BKQrisWa || typeof global.BKQrisWa.buildQrisWaMessage !== 'function' || typeof global.BKQrisWa.createQrisTimer !== 'function') {
+        alertBox.textContent = 'Modul QRIS belum terbaru. Muat ulang halaman.';
         alertBox.hidden = false;
         return;
       }
@@ -3577,17 +3633,21 @@
           state.payDraftKey = null;
           state.payDraftSig = null;
         }
+        stopQrisTimer();
+        saveAttempted = false;
+        qrisExpiredOnce = false;
         activeTicket = {
           ticket_id: data.ticket_id,
           base_amount: baseAmt,
           unique_code: uniqueCode,
           total_amount: totalAmt,
-          expires_at: data.expires_at
+          expires_at: data.expires_at,
+          display_expires_at: data.display_expires_at || data.expires_at,
+          server_now: data.server_now || null
         };
 
         amtDisplay.textContent = global.BKQrisWa.formatRupiah(totalAmt);
         breakdownDisplay.textContent = 'Nominal Nota: ' + global.BKQrisWa.formatRupiah(baseAmt) + ' • Kode Unik: +' + global.BKQrisWa.formatRupiah(uniqueCode);
-        expiryDisplay.textContent = 'Berlaku sampai pukul ' + global.BKQrisWa.formatJamWib(data.expires_at);
         previewBox.removeAttribute('hidden');
         previewBox.hidden = false;
         previewBox.style.display = 'block';
@@ -3595,6 +3655,14 @@
         showBtn.style.display = 'none';
         showBtn.disabled = true;
         saveBtn.disabled = false;
+        saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+        qrisTimer = global.BKQrisWa.createQrisTimer({
+          element: expiryDisplay,
+          expiresAt: activeTicket.expires_at,
+          displayExpiresAt: activeTicket.display_expires_at,
+          serverNow: activeTicket.server_now,
+          onExpire: handleTimerExpire
+        });
       } catch (err) {
         if (seq !== reserveSeq || closed || !previewBox.isConnected) return;
         hidePreview(true);
@@ -3603,7 +3671,7 @@
       } finally {
         reserveBusy = false;
         if (!closed && !confirmed) {
-          showBtn.textContent = 'Tampilkan QRIS & Kode Unik';
+          showBtn.textContent = getIdleShowLabel();
           if (!activeTicket) {
             showBtn.hidden = false;
             showBtn.style.display = '';
@@ -3627,6 +3695,7 @@
         state.payDraftSig = sig;
       }
 
+      saveAttempted = true;
       state.modalBusy = true;
       saveBtn.disabled = true;
       backBtn.disabled = true;
@@ -3634,6 +3703,7 @@
       saveBtn.textContent = 'Menyimpan...';
 
       let savedData = null;
+      let gotNetworkErr = false;
       try {
         const { data, error } = await state.client.rpc('confirm_qris_payment', {
           p_idempotency_key: state.payDraftKey,
@@ -3641,8 +3711,10 @@
           p_note: null
         });
         if (error) {
+          saveAttempted = false;
           const msg = qrisReadableError(error, 'Gagal menyimpan pembayaran QRIS.');
           if (/kedaluwarsa|dibatalkan|sudah dikonfirmasi|sudah lunas|tidak valid|tidak ditemukan/i.test(msg)) {
+            if (/kedaluwarsa/i.test(msg)) qrisExpiredOnce = true;
             hidePreview(true);
           }
           alertBox.textContent = msg;
@@ -3662,27 +3734,45 @@
 
         confirmed = true;
         closed = true;
+        stopQrisTimer();
         state.payDraftKey = null;
         state.payDraftSig = null;
       } catch (_err) {
+        gotNetworkErr = true;
         alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
         alertBox.hidden = false;
         return;
       } finally {
         state.modalBusy = false;
         if (!confirmed && !closed) {
-          saveBtn.disabled = !activeTicket;
           backBtn.disabled = false;
+          const dispExp = Boolean(qrisTimer && qrisTimer.isDisplayExpired());
+          const srvExp = Boolean(qrisTimer && qrisTimer.isServerExpired());
           if (!activeTicket) {
             showBtn.hidden = false;
             showBtn.style.display = '';
+            showBtn.textContent = getIdleShowLabel();
             showBtn.disabled = rem <= 0;
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+          } else if (dispExp) {
+            if (srvExp) {
+              qrisExpiredOnce = true;
+              hidePreview(true);
+              alertBox.textContent = gotNetworkErr
+                ? 'Waktu QRIS habis dan koneksi terputus saat menyimpan. Cek riwayat nota dulu — jika pembeli sudah transfer tetapi belum tercatat, hubungi Admin untuk cek mutasi.'
+                : 'Waktu QRIS sudah habis. Cek riwayat nota atau hubungi Admin jika pembeli sudah transfer.';
+              alertBox.hidden = false;
+            } else {
+              enterGraceRetry(qrisTimer ? qrisTimer.getServerExpiresAtIso() : '');
+            }
           } else {
             showBtn.hidden = true;
             showBtn.style.display = 'none';
             showBtn.disabled = true;
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
           }
-          saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
         }
       }
 
@@ -3740,6 +3830,9 @@
     let reserveSeq = 0;
     let confirmed = false;
     let closed = false;
+    let qrisTimer = null;
+    let qrisExpiredOnce = false;
+    let saveAttempted = false;
 
     const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
     const amtInput = H.el('input', {
@@ -3772,9 +3865,13 @@
       text: ''
     });
     const qrisExpiryDisplay = H.el('div', {
-      style: { fontSize: '12px', color: '#4b5563', marginBottom: '10px' },
-      text: ''
-    });
+      className: 'qris-timer',
+      role: 'status',
+      'aria-live': 'off'
+    }, [
+      H.el('span', { className: 'qris-timer-value', text: '' }),
+      H.el('span', { className: 'qris-timer-meta', text: '' })
+    ]);
     const qrisPreviewBox = H.el('div', { className: 'qris-preview', hidden: true, style: { display: 'none', marginTop: '10px' } }, [
       H.el('div', { className: 'qris-label', text: 'Total yang harus dibayar (sudah termasuk kode unik)' }),
       qrisAmtDisplay,
@@ -3806,6 +3903,7 @@
         if (state.modalBusy) return;
         closed = true;
         reserveSeq += 1;
+        stopQrisTimer();
         openDetailModal(tx.id);
       }
     });
@@ -3830,8 +3928,37 @@
       methodSel.setDisabled(flag || rem <= 0);
     }
 
+    function stopQrisTimer() {
+      if (qrisTimer) {
+        qrisTimer.stop();
+        qrisTimer = null;
+      }
+    }
+
+    function getIdleShowLabel() {
+      return qrisExpiredOnce ? 'Buat QRIS Baru' : 'Tampilkan QRIS & Kode Unik';
+    }
+
+    function enterGraceRetry(serverIso) {
+      qrisPreviewBox.hidden = true;
+      qrisPreviewBox.style.display = 'none';
+      showQrisBtn.hidden = true;
+      showQrisBtn.style.display = 'none';
+      showQrisBtn.disabled = true;
+      setInputsDisabled(true);
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Coba Konfirmasi Lagi';
+      const batas = serverIso && global.BKQrisWa && typeof global.BKQrisWa.formatJamWib === 'function'
+        ? global.BKQrisWa.formatJamWib(serverIso)
+        : '';
+      alertBox.textContent = 'Waktu tampil QRIS habis, tetapi simpan sebelumnya sempat terputus. Tekan "Coba Konfirmasi Lagi"' + (batas ? ' sebelum pukul ' + batas : '') + ' (tidak akan tercatat ganda) atau cek riwayat nota.';
+      alertBox.hidden = false;
+    }
+
     function hideQrisPreview(resetDraft) {
+      stopQrisTimer();
       activeTicket = null;
+      saveAttempted = false;
       if (resetDraft) {
         state.payDraftKey = null;
         state.payDraftSig = null;
@@ -3842,19 +3969,42 @@
       if (isQris && !confirmed) {
         showQrisBtn.hidden = false;
         showQrisBtn.style.display = '';
+        showQrisBtn.textContent = getIdleShowLabel();
         showQrisBtn.disabled = rem <= 0 || reserveBusy || state.modalBusy;
         saveBtn.disabled = true;
+        saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
       } else {
         showQrisBtn.hidden = true;
         showQrisBtn.style.display = 'none';
         showQrisBtn.disabled = true;
         saveBtn.disabled = rem <= 0 || state.modalBusy || confirmed;
+        saveBtn.textContent = 'Simpan Bayar';
       }
+    }
+
+    function handleTimerExpire(info) {
+      if (confirmed || closed) return;
+      if (state.modalBusy) {
+        if (qrisTimer) qrisTimer.setWaitingText('Sisa waktu: 00:00 (Menunggu server...)');
+        return;
+      }
+      if (saveAttempted && info && info.serverExpiresAt && qrisTimer && !qrisTimer.isServerExpired()) {
+        enterGraceRetry(info.serverExpiresAt);
+        return;
+      }
+      qrisExpiredOnce = true;
+      hideQrisPreview(true);
+      setInputsDisabled(false);
+      alertBox.textContent = saveAttempted
+        ? 'Waktu QRIS habis setelah simpan sempat terputus. Cek riwayat nota dulu — jika pembeli sudah transfer tetapi belum tercatat, hubungi Admin untuk cek mutasi.'
+        : 'Waktu QRIS 15 menit sudah habis. Jika pembeli belum transfer, tekan "Buat QRIS Baru". Jika sudah terlanjur transfer, jangan buat kode baru — hubungi Admin untuk cek mutasi.';
+      alertBox.hidden = false;
     }
 
     function syncMethodUi() {
       reserveSeq += 1;
       reserveBusy = false;
+      qrisExpiredOnce = false;
       showQrisBtn.textContent = 'Tampilkan QRIS & Kode Unik';
       const isQris = methodSel.getValue() === 'qris';
       saveBtn.textContent = isQris ? 'Sudah Masuk, Simpan Bayar' : 'Simpan Bayar';
@@ -3884,6 +4034,7 @@
       if (methodSel.getValue() === 'qris') {
         reserveSeq += 1;
         reserveBusy = false;
+        qrisExpiredOnce = false;
         showQrisBtn.textContent = 'Tampilkan QRIS & Kode Unik';
         hideQrisPreview(true);
       }
@@ -3912,8 +4063,8 @@
         alertBox.hidden = false;
         return;
       }
-      if (!global.BKQrisWa || typeof global.BKQrisWa.buildQrisWaMessage !== 'function') {
-        alertBox.textContent = 'Modul WhatsApp QRIS belum termuat. Muat ulang halaman.';
+      if (!global.BKQrisWa || typeof global.BKQrisWa.buildQrisWaMessage !== 'function' || typeof global.BKQrisWa.createQrisTimer !== 'function') {
+        alertBox.textContent = 'Modul QRIS belum terbaru. Muat ulang halaman.';
         alertBox.hidden = false;
         return;
       }
@@ -3961,18 +4112,22 @@
           state.payDraftKey = null;
           state.payDraftSig = null;
         }
+        stopQrisTimer();
+        saveAttempted = false;
+        qrisExpiredOnce = false;
         activeTicket = {
           ticket_id: data.ticket_id,
           base_amount: baseAmt,
           unique_code: uniqueCode,
           total_amount: totalAmt,
-          expires_at: data.expires_at
+          expires_at: data.expires_at,
+          display_expires_at: data.display_expires_at || data.expires_at,
+          server_now: data.server_now || null
         };
 
         const lbl = baseAmt === rem ? 'Nominal Pelunasan: ' : 'Nominal Cicilan: ';
         qrisAmtDisplay.textContent = global.BKQrisWa.formatRupiah(totalAmt);
         qrisBreakdownDisplay.textContent = lbl + global.BKQrisWa.formatRupiah(baseAmt) + ' • Kode Unik: +' + global.BKQrisWa.formatRupiah(uniqueCode);
-        qrisExpiryDisplay.textContent = 'Berlaku sampai pukul ' + global.BKQrisWa.formatJamWib(data.expires_at);
         qrisPreviewBox.removeAttribute('hidden');
         qrisPreviewBox.hidden = false;
         qrisPreviewBox.style.display = 'block';
@@ -3980,6 +4135,14 @@
         showQrisBtn.style.display = 'none';
         showQrisBtn.disabled = true;
         saveBtn.disabled = false;
+        saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+        qrisTimer = global.BKQrisWa.createQrisTimer({
+          element: qrisExpiryDisplay,
+          expiresAt: activeTicket.expires_at,
+          displayExpiresAt: activeTicket.display_expires_at,
+          serverNow: activeTicket.server_now,
+          onExpire: handleTimerExpire
+        });
       } catch (err) {
         if (seq !== reserveSeq || closed || !qrisPreviewBox.isConnected) return;
         hideQrisPreview(true);
@@ -3990,7 +4153,7 @@
           reserveBusy = false;
           if (!closed && !confirmed) {
             setInputsDisabled(false);
-            showQrisBtn.textContent = 'Tampilkan QRIS & Kode Unik';
+            showQrisBtn.textContent = getIdleShowLabel();
             if (methodSel.getValue() === 'qris') {
               if (!activeTicket) {
                 showQrisBtn.hidden = false;
@@ -4042,6 +4205,7 @@
           state.payDraftSig = sig;
           state.payDraftKey = H.generateUuid();
         }
+        saveAttempted = true;
         state.modalBusy = true;
         saveBtn.disabled = true;
         backBtn.disabled = true;
@@ -4050,6 +4214,7 @@
         saveBtn.textContent = 'Menyimpan...';
 
         let savedData = null;
+        let gotNetworkErr = false;
         try {
           const { data, error } = await state.client.rpc('confirm_qris_payment', {
             p_idempotency_key: state.payDraftKey,
@@ -4057,8 +4222,10 @@
             p_note: noteVal
           });
           if (error) {
+            saveAttempted = false;
             const msg = qrisReadableError(error, 'Gagal menyimpan pembayaran QRIS.');
             if (/kedaluwarsa|dibatalkan|sudah dikonfirmasi|sudah lunas|tidak valid|tidak ditemukan/i.test(msg)) {
+              if (/kedaluwarsa/i.test(msg)) qrisExpiredOnce = true;
               hideQrisPreview(true);
             }
             alertBox.textContent = msg;
@@ -4076,9 +4243,11 @@
           };
           confirmed = true;
           closed = true;
+          stopQrisTimer();
           state.payDraftKey = null;
           state.payDraftSig = null;
         } catch (_err) {
+          gotNetworkErr = true;
           alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
           alertBox.hidden = false;
           return;
@@ -4086,18 +4255,35 @@
           state.modalBusy = false;
           if (!confirmed && !closed) {
             backBtn.disabled = false;
-            setInputsDisabled(false);
-            saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+            const dispExp = Boolean(qrisTimer && qrisTimer.isDisplayExpired());
+            const srvExp = Boolean(qrisTimer && qrisTimer.isServerExpired());
             if (!activeTicket) {
+              setInputsDisabled(false);
               showQrisBtn.hidden = false;
               showQrisBtn.style.display = '';
+              showQrisBtn.textContent = getIdleShowLabel();
               showQrisBtn.disabled = rem <= 0;
               saveBtn.disabled = true;
+              saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+            } else if (dispExp) {
+              if (srvExp) {
+                qrisExpiredOnce = true;
+                hideQrisPreview(true);
+                setInputsDisabled(false);
+                alertBox.textContent = gotNetworkErr
+                  ? 'Waktu QRIS habis dan koneksi terputus saat menyimpan. Cek riwayat nota dulu — jika pembeli sudah transfer tetapi belum tercatat, hubungi Admin untuk cek mutasi.'
+                  : 'Waktu QRIS sudah habis. Cek riwayat nota atau hubungi Admin jika pembeli sudah transfer.';
+                alertBox.hidden = false;
+              } else {
+                enterGraceRetry(qrisTimer ? qrisTimer.getServerExpiresAtIso() : '');
+              }
             } else {
+              setInputsDisabled(false);
               showQrisBtn.hidden = true;
               showQrisBtn.style.display = 'none';
               showQrisBtn.disabled = true;
               saveBtn.disabled = false;
+              saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
             }
           }
         }
