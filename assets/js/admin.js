@@ -3634,7 +3634,11 @@
           p_note: null
         });
         if (error) {
-          alertBox.textContent = qrisReadableError(error, 'Gagal menyimpan pembayaran QRIS.');
+          const msg = qrisReadableError(error, 'Gagal menyimpan pembayaran QRIS.');
+          if (/kedaluwarsa|dibatalkan|sudah dikonfirmasi|sudah lunas|tidak valid|tidak ditemukan/i.test(msg)) {
+            hidePreview(true);
+          }
+          alertBox.textContent = msg;
           alertBox.hidden = false;
           return;
         }
@@ -3718,53 +3722,315 @@
   }
 
   function openInstallmentModal(tx) {
+    // qris-cicil-v1
     state.payDraftKey = null;
     state.payDraftSig = null;
 
-    const rem = Number(tx.remaining_amount);
-    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
-    const amtInput = H.el('input', { id: 'admPayAmt', type: 'text', inputmode: 'numeric', className: 'input', placeholder: 'Nominal bayar' });
-    const amtErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
-    const noteInput = H.el('input', { id: 'admPayNote', type: 'text', className: 'input', maxlength: '200', placeholder: 'Opsional' });
+    const remRaw = Number(tx && tx.remaining_amount);
+    const rem = Number.isSafeInteger(remRaw) && remRaw > 0 ? remRaw : 0;
+    let activeTicket = null;
+    let reserveBusy = false;
+    let reserveSeq = 0;
+    let confirmed = false;
+    let closed = false;
 
-    const qrisHint = H.el('div', {
-      className: 'alert is-info',
+    const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
+    const amtInput = H.el('input', {
+      id: 'admPayAmt',
+      type: 'text',
+      inputmode: 'numeric',
+      className: 'input',
+      placeholder: 'Nominal bayar',
+      disabled: rem <= 0
+    });
+    const amtErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
+    const noteInput = H.el('input', {
+      id: 'admPayNote',
+      type: 'text',
+      className: 'input',
+      maxlength: '200',
+      placeholder: 'Opsional',
+      disabled: rem <= 0
+    });
+    const previewEl = H.el('div', {
+      className: 'hint-text',
+      style: { fontWeight: '700', color: '#3730A3' },
+      text: 'Sisa tagihan saat ini: ' + H.formatRupiah(rem)
+    });
+
+    const canvas = H.el('canvas', { className: 'qris-canvas', 'aria-label': 'Kode QRIS cicilan' });
+    const qrisAmtDisplay = H.el('div', { className: 'qris-amount', text: '' });
+    const qrisBreakdownDisplay = H.el('div', {
+      style: { fontSize: '13px', fontWeight: '600', marginBottom: '4px', color: '#1f2937' },
+      text: ''
+    });
+    const qrisExpiryDisplay = H.el('div', {
+      style: { fontSize: '12px', color: '#4b5563', marginBottom: '10px' },
+      text: ''
+    });
+    const qrisPreviewBox = H.el('div', { className: 'qris-preview', hidden: true, style: { display: 'none', marginTop: '10px' } }, [
+      H.el('div', { className: 'qris-label', text: 'Total yang harus dibayar (sudah termasuk kode unik)' }),
+      qrisAmtDisplay,
+      qrisBreakdownDisplay,
+      qrisExpiryDisplay,
+      canvas,
+      H.el('div', {
+        className: 'alert is-info',
+        style: { marginTop: '10px', marginBottom: '0', textAlign: 'left' },
+        text: 'Pastikan pembeli menunjukkan SS bukti bayar dengan nominal unik di atas sebelum menekan "Sudah Masuk, Simpan Bayar".'
+      })
+    ]);
+
+    const showQrisBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-qris',
       hidden: true,
-      style: { marginTop: '8px', marginBottom: '0', textAlign: 'left', fontSize: '12.5px' },
-      text: 'Untuk pembayaran QRIS dengan kode unik & kirim bukti WA, gunakan tombol "QRIS" di detail nota. Simpan di sini hanya untuk mencatat pembayaran QRIS yang sudah diterima manual.'
+      style: { width: '100%', minHeight: '44px', marginTop: '10px', display: 'none' },
+      text: 'Tampilkan QRIS & Kode Unik',
+      disabled: rem <= 0
+    });
+
+    const backBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-secondary',
+      style: { minHeight: '44px' },
+      text: 'Kembali',
+      onClick: () => {
+        if (state.modalBusy) return;
+        closed = true;
+        reserveSeq += 1;
+        openDetailModal(tx.id);
+      }
+    });
+    const saveBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-success',
+      style: { minHeight: '44px' },
+      text: 'Simpan Bayar',
+      disabled: rem <= 0
     });
 
     const methodSel = createMethodSelector('cash', () => {
       alertBox.hidden = true;
-      qrisHint.hidden = methodSel.getValue() !== 'qris';
+      amtErr.hidden = true;
+      amtInput.removeAttribute('aria-invalid');
+      syncMethodUi();
     });
+
+    function setInputsDisabled(flag) {
+      amtInput.disabled = flag || rem <= 0;
+      noteInput.disabled = flag || rem <= 0;
+      methodSel.setDisabled(flag || rem <= 0);
+    }
+
+    function hideQrisPreview(resetDraft) {
+      activeTicket = null;
+      if (resetDraft) {
+        state.payDraftKey = null;
+        state.payDraftSig = null;
+      }
+      qrisPreviewBox.hidden = true;
+      qrisPreviewBox.style.display = 'none';
+      const isQris = methodSel.getValue() === 'qris';
+      if (isQris && !confirmed) {
+        showQrisBtn.hidden = false;
+        showQrisBtn.style.display = '';
+        showQrisBtn.disabled = rem <= 0 || reserveBusy || state.modalBusy;
+        saveBtn.disabled = true;
+      } else {
+        showQrisBtn.hidden = true;
+        showQrisBtn.style.display = 'none';
+        showQrisBtn.disabled = true;
+        saveBtn.disabled = rem <= 0 || state.modalBusy || confirmed;
+      }
+    }
+
+    function syncMethodUi() {
+      reserveSeq += 1;
+      reserveBusy = false;
+      showQrisBtn.textContent = 'Tampilkan QRIS & Kode Unik';
+      const isQris = methodSel.getValue() === 'qris';
+      saveBtn.textContent = isQris ? 'Sudah Masuk, Simpan Bayar' : 'Simpan Bayar';
+      hideQrisPreview(true);
+    }
+
+    function updatePreview() {
+      const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+      if (parsed.valid) {
+        const after = rem - parsed.value;
+        previewEl.textContent =
+          after === 0
+            ? 'Setelah pembayaran ini: LUNAS (Sisa Rp0).'
+            : 'Sisa setelah bayar: ' + H.formatRupiah(after);
+        previewEl.style.color = after === 0 ? '#047857' : '#3730A3';
+      } else {
+        previewEl.textContent = 'Sisa tagihan saat ini: ' + H.formatRupiah(rem);
+        previewEl.style.color = '#3730A3';
+      }
+    }
 
     amtInput.addEventListener('input', () => {
       amtErr.hidden = true;
+      amtInput.removeAttribute('aria-invalid');
+      alertBox.hidden = true;
+      updatePreview();
+      if (methodSel.getValue() === 'qris') {
+        reserveSeq += 1;
+        reserveBusy = false;
+        showQrisBtn.textContent = 'Tampilkan QRIS & Kode Unik';
+        hideQrisPreview(true);
+      }
+    });
+    noteInput.addEventListener('input', () => {
       alertBox.hidden = true;
     });
 
-    const backBtn = H.el('button', { type: 'button', className: 'btn-secondary', text: 'Kembali', onClick: () => openDetailModal(tx.id) });
-    const saveBtn = H.el('button', {
-      type: 'button',
-      className: 'btn-success',
-      text: 'Simpan Bayar',
-      onClick: async () => {
-        if (state.modalBusy) return;
-        alertBox.hidden = true;
-        amtErr.hidden = true;
-        amtInput.removeAttribute('aria-invalid');
-        const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
-        if (!parsed.valid) {
-          amtInput.setAttribute('aria-invalid', 'true');
-          amtErr.textContent = parsed.error;
-          amtErr.hidden = false;
-          amtInput.focus();
+    showQrisBtn.addEventListener('click', async () => {
+      if (reserveBusy || state.modalBusy || confirmed || closed) return;
+      alertBox.hidden = true;
+      amtErr.hidden = true;
+      amtInput.removeAttribute('aria-invalid');
+
+      const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+      if (!parsed.valid) {
+        amtInput.setAttribute('aria-invalid', 'true');
+        amtErr.textContent = parsed.error;
+        amtErr.hidden = false;
+        amtInput.focus();
+        hideQrisPreview(true);
+        return;
+      }
+      if (!global.BKQris || typeof global.BKQris.buildDynamicQris !== 'function') {
+        alertBox.textContent = 'Modul QRIS belum termuat. Muat ulang halaman.';
+        alertBox.hidden = false;
+        return;
+      }
+      if (!global.BKQrisWa || typeof global.BKQrisWa.buildQrisWaMessage !== 'function') {
+        alertBox.textContent = 'Modul WhatsApp QRIS belum termuat. Muat ulang halaman.';
+        alertBox.hidden = false;
+        return;
+      }
+
+      const targetAmount = parsed.value;
+      const seq = ++reserveSeq;
+      reserveBusy = true;
+      showQrisBtn.disabled = true;
+      saveBtn.disabled = true;
+      setInputsDisabled(true);
+      showQrisBtn.textContent = 'Membuat Kode Unik...';
+
+      try {
+        const { data, error } = await state.client.rpc('reserve_qris_unique_code', {
+          p_transaction_id: tx.id,
+          p_amount: targetAmount
+        });
+        if (seq !== reserveSeq || closed || !qrisPreviewBox.isConnected) return;
+        if (error) {
+          hideQrisPreview(true);
+          alertBox.textContent = qrisReadableError(error, 'Gagal membuat kode unik QRIS.');
+          alertBox.hidden = false;
           return;
         }
-        const method = methodSel.getValue();
-        const noteVal = noteInput.value.trim() || null;
-        const sig = JSON.stringify({ txId: tx.id, amount: parsed.value, note: noteVal, method });
+
+        const baseAmt = Number(data && data.base_amount);
+        const uniqueCode = Number(data && data.unique_code);
+        const totalAmt = Number(data && data.total_amount);
+        if (
+          !data || !data.ticket_id ||
+          !Number.isSafeInteger(baseAmt) || baseAmt !== targetAmount ||
+          !Number.isSafeInteger(uniqueCode) || uniqueCode < 1 || uniqueCode > 999 ||
+          !Number.isSafeInteger(totalAmt) || totalAmt !== baseAmt + uniqueCode
+        ) {
+          hideQrisPreview(true);
+          alertBox.textContent = 'Data kode unik dari server tidak sesuai. Muat ulang nota lalu coba lagi.';
+          alertBox.hidden = false;
+          return;
+        }
+
+        const payload = global.BKQris.buildDynamicQris(totalAmt);
+        global.BKQris.renderQrToCanvas(canvas, payload, 240);
+
+        if (!activeTicket || activeTicket.ticket_id !== data.ticket_id) {
+          state.payDraftKey = null;
+          state.payDraftSig = null;
+        }
+        activeTicket = {
+          ticket_id: data.ticket_id,
+          base_amount: baseAmt,
+          unique_code: uniqueCode,
+          total_amount: totalAmt,
+          expires_at: data.expires_at
+        };
+
+        const lbl = baseAmt === rem ? 'Nominal Pelunasan: ' : 'Nominal Cicilan: ';
+        qrisAmtDisplay.textContent = global.BKQrisWa.formatRupiah(totalAmt);
+        qrisBreakdownDisplay.textContent = lbl + global.BKQrisWa.formatRupiah(baseAmt) + ' • Kode Unik: +' + global.BKQrisWa.formatRupiah(uniqueCode);
+        qrisExpiryDisplay.textContent = 'Berlaku sampai pukul ' + global.BKQrisWa.formatJamWib(data.expires_at);
+        qrisPreviewBox.removeAttribute('hidden');
+        qrisPreviewBox.hidden = false;
+        qrisPreviewBox.style.display = 'block';
+        showQrisBtn.hidden = true;
+        showQrisBtn.style.display = 'none';
+        showQrisBtn.disabled = true;
+        saveBtn.disabled = false;
+      } catch (err) {
+        if (seq !== reserveSeq || closed || !qrisPreviewBox.isConnected) return;
+        hideQrisPreview(true);
+        alertBox.textContent = String(err && err.message ? err.message : 'Koneksi terputus saat membuat kode unik QRIS.');
+        alertBox.hidden = false;
+      } finally {
+        if (seq === reserveSeq) {
+          reserveBusy = false;
+          if (!closed && !confirmed) {
+            setInputsDisabled(false);
+            showQrisBtn.textContent = 'Tampilkan QRIS & Kode Unik';
+            if (methodSel.getValue() === 'qris') {
+              if (!activeTicket) {
+                showQrisBtn.hidden = false;
+                showQrisBtn.style.display = '';
+                showQrisBtn.disabled = rem <= 0;
+                saveBtn.disabled = true;
+              } else {
+                showQrisBtn.hidden = true;
+                showQrisBtn.style.display = 'none';
+                showQrisBtn.disabled = true;
+                saveBtn.disabled = false;
+              }
+            }
+          }
+        }
+      }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (state.modalBusy || reserveBusy || confirmed || closed) return;
+      alertBox.hidden = true;
+      amtErr.hidden = true;
+      amtInput.removeAttribute('aria-invalid');
+      const parsed = H.parseRupiahInput(amtInput.value, 1, rem);
+      if (!parsed.valid) {
+        amtInput.setAttribute('aria-invalid', 'true');
+        amtErr.textContent = parsed.error;
+        amtErr.hidden = false;
+        amtInput.focus();
+        return;
+      }
+      const method = methodSel.getValue();
+      const noteVal = noteInput.value.trim() || null;
+      if (noteVal && noteVal.length > 200) {
+        alertBox.textContent = 'Catatan pembayaran maksimal 200 karakter.';
+        alertBox.hidden = false;
+        return;
+      }
+
+      if (method === 'qris') {
+        if (!activeTicket || activeTicket.base_amount !== parsed.value) {
+          hideQrisPreview(true);
+          alertBox.textContent = 'Tekan "Tampilkan QRIS & Kode Unik" terlebih dahulu untuk nominal ini.';
+          alertBox.hidden = false;
+          return;
+        }
+        const sig = JSON.stringify({ ticketId: activeTicket.ticket_id, note: noteVal });
         if (state.payDraftSig !== sig || !state.payDraftKey) {
           state.payDraftSig = sig;
           state.payDraftKey = H.generateUuid();
@@ -3772,51 +4038,175 @@
         state.modalBusy = true;
         saveBtn.disabled = true;
         backBtn.disabled = true;
-        methodSel.setDisabled(true);
+        showQrisBtn.disabled = true;
+        setInputsDisabled(true);
         saveBtn.textContent = 'Menyimpan...';
+
+        let savedData = null;
         try {
-          const { error } = await state.client.rpc('record_payment', {
+          const { data, error } = await state.client.rpc('confirm_qris_payment', {
             p_idempotency_key: state.payDraftKey,
-            p_transaction_id: tx.id,
-            p_amount: parsed.value,
-            p_note: noteVal,
-            p_payment_method: method
+            p_ticket_id: activeTicket.ticket_id,
+            p_note: noteVal
           });
           if (error) {
-            alertBox.textContent = H.mapRpcError(error).message;
+            const msg = qrisReadableError(error, 'Gagal menyimpan pembayaran QRIS.');
+            if (/kedaluwarsa|dibatalkan|sudah dikonfirmasi|sudah lunas|tidak valid|tidak ditemukan/i.test(msg)) {
+              hideQrisPreview(true);
+            }
+            alertBox.textContent = msg;
             alertBox.hidden = false;
             return;
           }
+          savedData = data || {
+            transaction_number: tx.transaction_number,
+            amount: activeTicket.base_amount,
+            qris_unique_code: activeTicket.unique_code,
+            qris_total_amount: activeTicket.total_amount,
+            remaining_amount: Math.max(0, rem - activeTicket.base_amount),
+            barista_name: 'Super Admin',
+            received_at: new Date().toISOString()
+          };
+          confirmed = true;
+          closed = true;
           state.payDraftKey = null;
           state.payDraftSig = null;
-          state.modalBusy = false;
-          showToast('Pembayaran tersimpan.');
-          refreshCurrentSection();
-          openDetailModal(tx.id);
         } catch (_err) {
           alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
           alertBox.hidden = false;
+          return;
         } finally {
           state.modalBusy = false;
-          saveBtn.disabled = false;
+          if (!confirmed && !closed) {
+            backBtn.disabled = false;
+            setInputsDisabled(false);
+            saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
+            if (!activeTicket) {
+              showQrisBtn.hidden = false;
+              showQrisBtn.style.display = '';
+              showQrisBtn.disabled = rem <= 0;
+              saveBtn.disabled = true;
+            } else {
+              showQrisBtn.hidden = true;
+              showQrisBtn.style.display = 'none';
+              showQrisBtn.disabled = true;
+              saveBtn.disabled = false;
+            }
+          }
+        }
+
+        if (!savedData) return;
+
+        try {
+          showToast(
+            savedData.replayed
+              ? 'Pembayaran QRIS sudah tercatat sebelumnya (tidak ganda).'
+              : savedData.payment_status === 'paid'
+                ? 'Cicilan terakhir QRIS diterima — Transaksi Lunas!'
+                : 'Cicilan QRIS ' + H.formatRupiah(parsed.value) + ' tersimpan',
+            'success'
+          );
+        } catch (_toastErr) {
+          // Toast opsional
+        }
+        try {
+          if (typeof refreshCurrentSection === 'function') {
+            Promise.resolve(refreshCurrentSection()).catch(() => {});
+          }
+        } catch (_refreshErr) {
+          // Refresh latar tidak membatalkan status sukses
+        }
+        try {
+          openQrisShareModal(savedData);
+        } catch (_uiErr) {
           backBtn.disabled = false;
-          methodSel.setDisabled(false);
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Sudah Tersimpan';
+          alertBox.textContent = 'Pembayaran QRIS sudah tersimpan, tetapi layar bukti WA gagal dibuka. Tutup modal lalu segarkan halaman.';
+          alertBox.hidden = false;
+        }
+        return;
+      }
+
+      const sig = JSON.stringify({ txId: tx.id, amount: parsed.value, note: noteVal, method });
+      if (state.payDraftSig !== sig || !state.payDraftKey) {
+        state.payDraftSig = sig;
+        state.payDraftKey = H.generateUuid();
+      }
+      state.modalBusy = true;
+      saveBtn.disabled = true;
+      backBtn.disabled = true;
+      setInputsDisabled(true);
+      saveBtn.textContent = 'Menyimpan...';
+
+      let savedOk = false;
+      try {
+        const { error } = await state.client.rpc('record_payment', {
+          p_idempotency_key: state.payDraftKey,
+          p_transaction_id: tx.id,
+          p_amount: parsed.value,
+          p_note: noteVal,
+          p_payment_method: method
+        });
+        if (error) {
+          alertBox.textContent = H.mapRpcError(error).message;
+          alertBox.hidden = false;
+          return;
+        }
+        savedOk = true;
+        confirmed = true;
+        closed = true;
+        state.payDraftKey = null;
+        state.payDraftSig = null;
+      } catch (_err) {
+        alertBox.textContent = 'Koneksi terputus. Coba ulang — tidak akan tercatat ganda.';
+        alertBox.hidden = false;
+        return;
+      } finally {
+        state.modalBusy = false;
+        if (!confirmed && !closed) {
+          saveBtn.disabled = rem <= 0;
+          backBtn.disabled = false;
+          setInputsDisabled(false);
           saveBtn.textContent = 'Simpan Bayar';
         }
       }
+
+      if (!savedOk) return;
+
+      try {
+        showToast('Pembayaran tersimpan.');
+      } catch (_toastErr) {
+        // Toast opsional
+      }
+      try {
+        if (typeof refreshCurrentSection === 'function') {
+          Promise.resolve(refreshCurrentSection()).catch(() => {});
+        }
+      } catch (_refreshErr) {
+        // Refresh latar tidak membatalkan status sukses
+      }
+      openDetailModal(tx.id);
     });
+
+    if (rem <= 0) {
+      alertBox.textContent = 'Nota ini tidak memiliki sisa tagihan yang bisa dibayar.';
+      alertBox.hidden = false;
+    }
 
     openModal('Bayar Cicil · ' + tx.transaction_number, [
       alertBox,
       H.el('div', { className: 'field' }, [
         H.el('label', { for: 'admPayAmt', text: 'Nominal (maks. ' + H.formatRupiah(rem) + ')' }),
         amtInput,
-        amtErr
+        amtErr,
+        previewEl
       ]),
       H.el('div', { className: 'field' }, [
         H.el('label', { text: 'Metode pembayaran' }),
         methodSel.node,
-        qrisHint
+        showQrisBtn,
+        qrisPreviewBox
       ]),
       H.el('div', { className: 'field' }, [H.el('label', { for: 'admPayNote', text: 'Catatan (opsional)' }), noteInput])
     ], [H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [backBtn, saveBtn])]);
