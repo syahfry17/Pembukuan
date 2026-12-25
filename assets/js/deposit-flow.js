@@ -161,15 +161,25 @@
     return ul;
   }
 
-  // ---------------------------------------------------------------------------
-  // 1. RIWAYAT (2 tab: Setoran Sah & Ajuan Setoran)
+    // ---------------------------------------------------------------------------
+  // 1. RIWAYAT (2 tab: Setoran Sah & Ajuan Setoran + Infinite Scroll + Lihat rincian)
   // ---------------------------------------------------------------------------
   function openHistoryModal(opts) {
     const { client, workerId, titleLabel, fmtMoney, isAdmin, getProfileName, onDone } = opts;
-    let activeTab = 'deposits';
-    const content = H.el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });
+    const PAGE_SIZE = 15;
 
-    const tabDepBtn = H.el('button', { type: 'button', className: 'dep-tab is-active', text: 'Setoran Sah' });
+    let activeTab = opts.initialTab === 'requests' ? 'requests' : 'deposits';
+    let isLoading = false;
+    let hasMore = true;
+    let cursor = null; // { ts, id }
+    let requestSeq = 0;
+    let observer = null;
+
+    const listWrap = H.el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });
+    const footerEl = H.el('div', { className: 'dep-scroll-footer' });
+    const sentinel = H.el('div', { className: 'dep-scroll-sentinel', 'aria-hidden': 'true' });
+
+    const tabDepBtn = H.el('button', { type: 'button', className: 'dep-tab', text: 'Setoran Sah' });
     const tabReqBtn = H.el('button', { type: 'button', className: 'dep-tab', text: 'Ajuan Setoran' });
 
     function syncTabs() {
@@ -179,183 +189,277 @@
       tabReqBtn.setAttribute('aria-pressed', String(activeTab === 'requests'));
     }
 
-    async function loadDeposits() {
-      content.replaceChildren(H.el('div', { className: 'dep-hint', text: 'Memuat riwayat setoran sah...' }));
-      try {
-        let q = client
-          .from('cash_deposits')
-          .select('id, worker_id, amount, note, deposited_at, deposit_request_id')
-          .order('deposited_at', { ascending: false })
-          .limit(20);
-        if (workerId && workerId !== 'all') q = q.eq('worker_id', workerId);
-        const { data, error } = await q;
-        if (error) {
-          content.replaceChildren(
-            H.el('div', { className: 'dep-err', text: 'Gagal memuat riwayat setoran.' }),
-            H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Coba lagi', onClick: loadDeposits })
-          );
-          return;
-        }
-        const rows = Array.isArray(data) ? data : [];
-        if (rows.length === 0) {
-          content.replaceChildren(H.el('div', { className: 'dep-hint', text: 'Belum ada setoran fisik yang dicatat.' }));
-          return;
-        }
-        content.replaceChildren();
-        rows.forEach((d) => {
-          const wName = (workerId === 'all' && typeof getProfileName === 'function')
-            ? getProfileName(d.worker_id)
-            : '';
-          content.appendChild(
-            H.el('div', { className: 'dep-card' }, [
-              H.el('div', { className: 'dep-card-head' }, [
-                H.el('span', {
-                  text: safeMoney(fmtMoney, d.amount),
-                  style: { fontWeight: '800', fontSize: '15px', color: '#047857' }
-                }),
-                H.el('span', {
-                  className: 'dep-badge ' + (d.deposit_request_id ? 'is-approved' : 'is-info'),
-                  text: d.deposit_request_id ? 'Via Ajuan' : 'Catat Manual'
-                })
-              ]),
-              H.el('div', {
-                className: 'dep-hint',
-                text: (wName ? wName + ' · ' : '') + H.formatDateTimeWib(d.deposited_at)
-              }),
-              d.note ? H.el('div', { style: { fontSize: '12.5px', color: '#334155' }, text: d.note }) : null
-            ])
-          );
-        });
-      } catch (_e) {
-        content.replaceChildren(
-          H.el('div', { className: 'dep-err', text: 'Koneksi terputus saat memuat riwayat.' }),
-          H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Coba lagi', onClick: loadDeposits })
+    function stopObserver() {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+    }
+
+    function setFooter(mode, errText) {
+      footerEl.replaceChildren();
+      if (mode === 'loading') {
+        footerEl.appendChild(H.el('div', { className: 'dep-hint', text: 'Memuat riwayat lainnya...' }));
+      } else if (mode === 'end') {
+        footerEl.appendChild(H.el('div', { className: 'dep-hint', text: 'Semua riwayat sudah tampil.' }));
+      } else if (mode === 'error') {
+        footerEl.appendChild(H.el('div', { className: 'dep-err', text: errText || 'Gagal memuat riwayat berikutnya.' }));
+        footerEl.appendChild(
+          H.el('button', {
+            type: 'button',
+            className: 'dep-btn is-outline',
+            text: 'Coba lagi',
+            onClick: () => loadNextPage(false)
+          })
         );
       }
     }
 
-    async function loadRequests() {
-      content.replaceChildren(H.el('div', { className: 'dep-hint', text: 'Memuat riwayat ajuan setoran...' }));
-      try {
-        let q = client
-          .from('deposit_requests')
-          .select('id, worker_id, expected_cash_amount, requested_expense_total, expected_net_cash, approved_cash_amount, approved_expense_total, worker_note, review_note, status, created_at, reviewed_at, cancelled_at')
-          .order('created_at', { ascending: false })
-          .limit(20);
-        if (workerId && workerId !== 'all') q = q.eq('worker_id', workerId);
-        const { data, error } = await q;
-        if (error) {
-          content.replaceChildren(
-            H.el('div', { className: 'dep-err', text: 'Gagal memuat riwayat ajuan setoran.' }),
-            H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Coba lagi', onClick: loadRequests })
-          );
-          return;
-        }
-        const rows = Array.isArray(data) ? data : [];
-        if (rows.length === 0) {
-          content.replaceChildren(H.el('div', { className: 'dep-hint', text: 'Belum ada riwayat ajuan setoran.' }));
-          return;
-        }
-        const expByReq = await fetchExpensesForRequests(client, rows.map((r) => r.id));
-        content.replaceChildren();
-        rows.forEach((r) => {
-          const st = statusMeta(r.status);
-          const wName = (workerId === 'all' && typeof getProfileName === 'function')
-            ? getProfileName(r.worker_id)
-            : '';
-          const expList = makeExpenseListNode(expByReq[r.id], fmtMoney);
-          const cardNodes = [
-            H.el('div', { className: 'dep-card-head' }, [
-              H.el('span', { className: 'dep-badge ' + st.cls, text: st.label }),
-              H.el('span', { className: 'dep-hint', text: H.formatDateTimeWib(r.created_at) })
-            ]),
-            wName ? H.el('div', { style: { fontWeight: '700', fontSize: '13.5px' }, text: wName }) : null,
-            H.el('div', { className: 'dep-kv' }, [
-              H.el('span', { className: 'dep-kv-label', text: 'Saldo saat ajuan' }),
-              H.el('span', { className: 'dep-kv-val', text: safeMoney(fmtMoney, r.expected_cash_amount) })
-            ]),
-            Number(r.requested_expense_total || 0) > 0
-              ? H.el('div', { className: 'dep-kv' }, [
-                  H.el('span', { className: 'dep-kv-label', text: 'Belanja laci diajukan' }),
-                  H.el('span', { className: 'dep-kv-val', text: safeMoney(fmtMoney, r.requested_expense_total) })
-                ])
-              : null,
-            r.status === 'approved'
-              ? H.el('div', { className: 'dep-kv is-total' }, [
-                  H.el('span', { className: 'dep-kv-label', text: 'Uang fisik diterima CEO' }),
-                  H.el('span', { className: 'dep-kv-val', style: { color: '#047857' }, text: safeMoney(fmtMoney, r.approved_cash_amount || 0) })
-                ])
-              : H.el('div', { className: 'dep-kv is-total' }, [
-                  H.el('span', { className: 'dep-kv-label', text: 'Rencana setor bersih' }),
-                  H.el('span', { className: 'dep-kv-val', text: safeMoney(fmtMoney, r.expected_net_cash) })
-                ]),
-            expList,
-            r.worker_note ? H.el('div', { className: 'dep-hint', text: 'Catatan barista: ' + r.worker_note }) : null,
-            r.review_note
-              ? H.el('div', {
-                  className: 'dep-hint',
-                  style: { color: r.status === 'rejected' ? '#9F1239' : '#334155', fontWeight: '600' },
-                  text: (r.status === 'rejected' ? 'Alasan tolak: ' : r.status === 'cancelled' ? 'Alasan batal: ' : 'Catatan CEO: ') + r.review_note
-                })
-              : null
-          ];
+    function startObserver(rootEl) {
+      stopObserver();
+      if (typeof IntersectionObserver !== 'function') return;
+      observer = new IntersectionObserver((entries) => {
+        if (!entries || !entries[0] || !entries[0].isIntersecting) return;
+        if (!isLoading && hasMore) loadNextPage(false);
+      }, {
+        root: rootEl || null,
+        rootMargin: '120px 0px'
+      });
+      observer.observe(sentinel);
+    }
 
-          if (isAdmin && r.status === 'pending') {
-            const actBtn = H.el('button', {
-              type: 'button',
-              className: 'dep-btn is-primary',
-              text: 'Verifikasi Ajuan Ini',
-              onClick: () => {
-                sheet.close();
-                openReviewModal({
-                  client,
-                  requestId: r.id,
-                  workerName: wName || titleLabel,
-                  fmtMoney,
-                  onDone
-                });
-              }
-            });
-            cardNodes.push(actBtn);
+    function buildDepositCard(d) {
+      const wName = (workerId === 'all' && typeof getProfileName === 'function')
+        ? getProfileName(d.worker_id)
+        : '';
+      return H.el('div', { className: 'dep-card' }, [
+        H.el('div', { className: 'dep-card-head' }, [
+          H.el('span', {
+            text: safeMoney(fmtMoney, d.amount),
+            style: { fontWeight: '800', fontSize: '15px', color: '#047857' }
+          }),
+          H.el('span', {
+            className: 'dep-badge ' + (d.deposit_request_id ? 'is-approved' : 'is-info'),
+            text: d.deposit_request_id ? 'Via Ajuan' : 'Catat Manual'
+          })
+        ]),
+        H.el('div', {
+          className: 'dep-hint',
+          text: (wName ? wName + ' · ' : '') + H.formatDateTimeWib(d.deposited_at)
+        }),
+        d.note ? H.el('div', { style: { fontSize: '12.5px', color: '#334155' }, text: d.note }) : null
+      ]);
+    }
+
+    function buildRequestCard(r, expItems) {
+      const st = statusMeta(r.status);
+      const wName = (workerId === 'all' && typeof getProfileName === 'function')
+        ? getProfileName(r.worker_id)
+        : '';
+      const expList = makeExpenseListNode(expItems, fmtMoney);
+
+      const detailNodes = [];
+      if (expList) detailNodes.push(expList);
+      if (r.worker_note) {
+        detailNodes.push(H.el('div', { className: 'dep-hint', text: 'Catatan barista: ' + r.worker_note }));
+      }
+      if (r.review_note) {
+        detailNodes.push(
+          H.el('div', {
+            className: 'dep-hint',
+            style: { color: r.status === 'rejected' ? '#9F1239' : '#334155', fontWeight: '600' },
+            text: (r.status === 'rejected' ? 'Alasan tolak: ' : r.status === 'cancelled' ? 'Alasan batal: ' : 'Catatan CEO: ') + r.review_note
+          })
+        );
+      }
+
+      const cardNodes = [
+        H.el('div', { className: 'dep-card-head' }, [
+          H.el('span', { className: 'dep-badge ' + st.cls, text: st.label }),
+          H.el('span', { className: 'dep-hint', text: H.formatDateTimeWib(r.created_at) })
+        ]),
+        wName ? H.el('div', { style: { fontWeight: '700', fontSize: '13.5px' }, text: wName }) : null,
+        H.el('div', { className: 'dep-kv' }, [
+          H.el('span', { className: 'dep-kv-label', text: 'Saldo saat ajuan' }),
+          H.el('span', { className: 'dep-kv-val', text: safeMoney(fmtMoney, r.expected_cash_amount) })
+        ]),
+        Number(r.requested_expense_total || 0) > 0
+          ? H.el('div', { className: 'dep-kv' }, [
+              H.el('span', { className: 'dep-kv-label', text: 'Belanja laci diajukan' }),
+              H.el('span', { className: 'dep-kv-val', text: safeMoney(fmtMoney, r.requested_expense_total) })
+            ])
+          : null,
+        r.status === 'approved'
+          ? H.el('div', { className: 'dep-kv is-total' }, [
+              H.el('span', { className: 'dep-kv-label', text: 'Uang fisik diterima CEO' }),
+              H.el('span', { className: 'dep-kv-val', style: { color: '#047857' }, text: safeMoney(fmtMoney, r.approved_cash_amount || 0) })
+            ])
+          : H.el('div', { className: 'dep-kv is-total' }, [
+              H.el('span', { className: 'dep-kv-label', text: 'Rencana setor bersih' }),
+              H.el('span', { className: 'dep-kv-val', text: safeMoney(fmtMoney, r.expected_net_cash) })
+            ])
+      ];
+
+      if (detailNodes.length > 0) {
+        const detailsEl = H.el('details', { className: 'dep-details' }, [
+          H.el('summary', { className: 'dep-details-sum', text: 'Lihat rincian' }),
+          H.el('div', { className: 'dep-details-body' }, detailNodes)
+        ]);
+        cardNodes.push(detailsEl);
+      }
+
+      if (isAdmin && r.status === 'pending') {
+        cardNodes.push(
+          H.el('button', {
+            type: 'button',
+            className: 'dep-btn is-primary',
+            text: 'Verifikasi Ajuan Ini',
+            onClick: () => {
+              sheet.close();
+              openReviewModal({
+                client,
+                requestId: r.id,
+                workerName: wName || titleLabel,
+                fmtMoney,
+                onDone
+              });
+            }
+          })
+        );
+      }
+
+      return H.el('div', { className: 'dep-card' }, cardNodes);
+    }
+
+    async function loadNextPage(isReset) {
+      if (isLoading && !isReset) return;
+      if (!hasMore && !isReset) return;
+
+      const mySeq = ++requestSeq;
+      const myTab = activeTab;
+      if (isReset) {
+        cursor = null;
+        hasMore = true;
+        listWrap.replaceChildren();
+      }
+
+      isLoading = true;
+      setFooter('loading');
+
+      try {
+        if (myTab === 'deposits') {
+          let q = client
+            .from('cash_deposits')
+            .select('id, worker_id, amount, note, deposited_at, deposit_request_id')
+            .order('deposited_at', { ascending: false })
+            .order('id', { ascending: false })
+            .limit(PAGE_SIZE + 1);
+          if (workerId && workerId !== 'all') q = q.eq('worker_id', workerId);
+          if (cursor) {
+            q = q.or(`deposited_at.lt.${cursor.ts},and(deposited_at.eq.${cursor.ts},id.lt.${cursor.id})`);
           }
 
-          content.appendChild(H.el('div', { className: 'dep-card' }, cardNodes));
-        });
+          const { data, error } = await q;
+          if (mySeq !== requestSeq) return;
+          if (error) {
+            setFooter('error', isReset ? 'Gagal memuat riwayat setoran.' : 'Gagal memuat riwayat berikutnya.');
+            return;
+          }
+
+          const allRows = Array.isArray(data) ? data : [];
+          hasMore = allRows.length > PAGE_SIZE;
+          const rows = hasMore ? allRows.slice(0, PAGE_SIZE) : allRows;
+
+          if (isReset && rows.length === 0) {
+            listWrap.replaceChildren(H.el('div', { className: 'dep-hint', text: 'Belum ada setoran fisik yang dicatat.' }));
+            footerEl.replaceChildren();
+            stopObserver();
+            return;
+          }
+
+          const frag = document.createDocumentFragment();
+          rows.forEach((d) => frag.appendChild(buildDepositCard(d)));
+          listWrap.appendChild(frag);
+
+          const last = rows[rows.length - 1];
+          if (last) cursor = { ts: last.deposited_at, id: last.id };
+          setFooter(hasMore ? 'idle' : 'end');
+          if (!hasMore) stopObserver();
+        } else {
+          let q = client
+            .from('deposit_requests')
+            .select('id, worker_id, expected_cash_amount, requested_expense_total, expected_net_cash, approved_cash_amount, approved_expense_total, worker_note, review_note, status, created_at, reviewed_at, cancelled_at')
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .limit(PAGE_SIZE + 1);
+          if (workerId && workerId !== 'all') q = q.eq('worker_id', workerId);
+          if (cursor) {
+            q = q.or(`created_at.lt.${cursor.ts},and(created_at.eq.${cursor.ts},id.lt.${cursor.id})`);
+          }
+
+          const { data, error } = await q;
+          if (mySeq !== requestSeq) return;
+          if (error) {
+            setFooter('error', isReset ? 'Gagal memuat riwayat ajuan setoran.' : 'Gagal memuat ajuan berikutnya.');
+            return;
+          }
+
+          const allRows = Array.isArray(data) ? data : [];
+          hasMore = allRows.length > PAGE_SIZE;
+          const rows = hasMore ? allRows.slice(0, PAGE_SIZE) : allRows;
+
+          if (isReset && rows.length === 0) {
+            listWrap.replaceChildren(H.el('div', { className: 'dep-hint', text: 'Belum ada riwayat ajuan setoran.' }));
+            footerEl.replaceChildren();
+            stopObserver();
+            return;
+          }
+
+          const expByReq = await fetchExpensesForRequests(client, rows.map((r) => r.id));
+          if (mySeq !== requestSeq) return;
+
+          const frag = document.createDocumentFragment();
+          rows.forEach((r) => frag.appendChild(buildRequestCard(r, expByReq[r.id])));
+          listWrap.appendChild(frag);
+
+          const last = rows[rows.length - 1];
+          if (last) cursor = { ts: last.created_at, id: last.id };
+          setFooter(hasMore ? 'idle' : 'end');
+          if (!hasMore) stopObserver();
+        }
       } catch (_e) {
-        content.replaceChildren(
-          H.el('div', { className: 'dep-err', text: 'Koneksi terputus saat memuat ajuan.' }),
-          H.el('button', { type: 'button', className: 'dep-btn is-outline', text: 'Coba lagi', onClick: loadRequests })
-        );
+        if (mySeq !== requestSeq) return;
+        setFooter('error', 'Koneksi terputus saat memuat riwayat.');
+      } finally {
+        if (mySeq === requestSeq) isLoading = false;
       }
     }
 
-    tabDepBtn.addEventListener('click', () => {
-      if (activeTab === 'deposits') return;
-      activeTab = 'deposits';
+    function switchTab(nextTab) {
+      if (activeTab === nextTab) return;
+      activeTab = nextTab;
       syncTabs();
-      loadDeposits();
-    });
-    tabReqBtn.addEventListener('click', () => {
-      if (activeTab === 'requests') return;
-      activeTab = 'requests';
-      syncTabs();
-      loadRequests();
-    });
+      startObserver(sheet.bodyEl);
+      loadNextPage(true);
+    }
+
+    tabDepBtn.addEventListener('click', () => switchTab('deposits'));
+    tabReqBtn.addEventListener('click', () => switchTab('requests'));
 
     const sheet = openSheet('Riwayat Setoran · ' + titleLabel, [
       H.el('div', { className: 'dep-tabs', role: 'tablist' }, [tabDepBtn, tabReqBtn]),
-      content
-    ]);
+      listWrap,
+      footerEl,
+      sentinel
+    ], {
+      onClose: stopObserver
+    });
 
-    if (opts.initialTab === 'requests') {
-      activeTab = 'requests';
-      syncTabs();
-      loadRequests();
-    } else {
-      syncTabs();
-      loadDeposits();
-    }
+    syncTabs();
+    startObserver(sheet.bodyEl);
+    loadNextPage(true);
   }
+
 
   // ---------------------------------------------------------------------------
   // 2. BARISTA: Form Ajukan Setoran (saldo terkunci dari server, belanja opsional)
