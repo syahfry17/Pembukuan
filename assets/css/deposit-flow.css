@@ -495,4 +495,62 @@
   .dep-item-amt {
     flex: 1 1 auto;
   }
+  
+  /* ===== Infinite Scroll & Lihat Rincian (Riwayat Setoran) ===== */
+.dep-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 96px;
+}
+
+.dep-details {
+  border-top: 1px dashed #CBD5E1;
+  padding-top: 6px;
+}
+
+.dep-details-sum {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #3730A3;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  user-select: none;
+  list-style: none;
+}
+
+.dep-details-sum::-webkit-details-marker {
+  display: none;
+}
+
+.dep-details-sum::after {
+  content: ' ▾';
+  font-size: 11px;
+  margin-left: 4px;
+}
+
+.dep-details[open] .dep-details-sum::after {
+  content: ' ▴';
+}
+
+.dep-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.dep-scroll-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  text-align: center;
+}
+
+.dep-scroll-sentinel {
+  width: 100%;
+  height: 1px;
+ }
 }
