@@ -1237,6 +1237,11 @@ body.worker-body {
   border: 1px solid #FDE68A;
 }
 
+.meta-pill--owner {
+  background: #DCFCE7;
+  color: #166534;
+}
+
 .meta-pill--method {
   background: #EEF2FF;
   color: #3730A3;
