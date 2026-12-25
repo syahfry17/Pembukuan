@@ -2284,6 +2284,9 @@
       }
       previewBox.hidden = true;
       previewBox.style.display = 'none';
+      showBtn.hidden = false;
+      showBtn.style.display = '';
+      showBtn.disabled = rem <= 0;
       saveBtn.disabled = true;
     }
 
@@ -2368,6 +2371,9 @@
           previewBox.removeAttribute('hidden');
           previewBox.hidden = false;
           previewBox.style.display = 'block';
+          showBtn.hidden = true;
+          showBtn.style.display = 'none';
+          showBtn.disabled = true;
           saveBtn.disabled = false;
         } catch (err) {
           if (seq !== reserveSeq || closed || !previewBox.isConnected) return;
@@ -2377,9 +2383,17 @@
         } finally {
           reserveBusy = false;
           if (!closed && !confirmed) {
-            showBtn.disabled = rem <= 0;
             showBtn.textContent = 'Tampilkan QRIS & Kode Unik';
-            if (!activeTicket) saveBtn.disabled = true;
+            if (!activeTicket) {
+              showBtn.hidden = false;
+              showBtn.style.display = '';
+              showBtn.disabled = rem <= 0;
+              saveBtn.disabled = true;
+            } else {
+              showBtn.hidden = true;
+              showBtn.style.display = 'none';
+              showBtn.disabled = true;
+            }
           }
         }
       }
@@ -2439,7 +2453,15 @@
         if (!confirmed && !closed) {
           saveBtn.disabled = !activeTicket;
           backBtn.disabled = false;
-          showBtn.disabled = rem <= 0;
+          if (!activeTicket) {
+            showBtn.hidden = false;
+            showBtn.style.display = '';
+            showBtn.disabled = rem <= 0;
+          } else {
+            showBtn.hidden = true;
+            showBtn.style.display = 'none';
+            showBtn.disabled = true;
+          }
           saveBtn.textContent = 'Sudah Masuk, Simpan Bayar';
         }
       }
