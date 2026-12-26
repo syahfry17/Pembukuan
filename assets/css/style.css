@@ -578,3 +578,6 @@ body {
 .pw-toggle.show #iconEyeOff {
   display: block;
 }
+
+/* HIDE-EMPTY-CHART-TIP */
+.chart-tip:has(.chart-tip-hint:empty) { display: none; }

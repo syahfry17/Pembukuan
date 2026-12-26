@@ -674,7 +674,7 @@
     }, [
       H.el('span', {
         className: 'chart-tip-hint',
-        text: 'Ketuk batang grafik untuk lihat jumlah gelas terjual.'
+        text: ''
       })
     ]);
 
@@ -692,7 +692,7 @@
       tipBox.replaceChildren(
         H.el('span', {
           className: 'chart-tip-hint',
-          text: 'Ketuk batang grafik untuk lihat jumlah gelas terjual.'
+          text: ''
         })
       );
     }

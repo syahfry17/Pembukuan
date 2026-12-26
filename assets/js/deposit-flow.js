@@ -1587,7 +1587,7 @@
     const barSubText = approvedExp > 0
       ? ''
       : (isAdmin && isAll && pendingCount === 0)
-        ? 'Belum ada ajuan setoran dari barista.'
+        ? ''
         : (isAdmin && !isAll && !pendingReqId && amt > 0)
           ? 'Menunggu barista mengajukan setoran.'
           : '';
