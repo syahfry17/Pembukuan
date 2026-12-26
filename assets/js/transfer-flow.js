@@ -441,209 +441,92 @@
     const o = opts || {};
     const resData = o.result || {};
     const bank = o.bank || {};
-    const onToast = typeof o.onToast === 'function' ? o.onToast : null;
-    const txNum = resData.transaction_number || o.transactionNumber || '-';
+    const onToast = typeof o.onToast === "function" ? o.onToast : null;
+    const txNum = resData.transaction_number || o.transactionNumber || "-";
     const amt = Math.trunc(Number(resData.amount) || Number(o.amount) || 0);
     const remAfter = Math.trunc(Number(resData.remaining_amount) || 0);
     const txTotal = Math.trunc(Number(resData.total_amount) || Number(o.totalTxAmount) || 0);
-    const baristaName = o.baristaName || 'Barista';
+    const baristaName = o.baristaName || "Barista";
     const receivedAt = resData.received_at || new Date().toISOString();
     const replayed = Boolean(resData.replayed);
     const nominalLabel = getNominalLabel(amt, remAfter, txTotal);
     const showTotalNota = txTotal > 0 && (remAfter > 0 || (amt > 0 && amt < txTotal));
 
-    let selectedFile = null;
-    let previewUrl = null;
-    let busyPhoto = false;
-
-    function revokePreview() {
-      if (previewUrl && global.URL && typeof global.URL.revokeObjectURL === 'function') {
-        global.URL.revokeObjectURL(previewUrl);
-      }
-      previewUrl = null;
-    }
-
-    function currentMessage() {
-      return buildTransferWaMessage({
-        transactionNumber: txNum,
-        totalTxAmount: txTotal,
-        amount: amt,
-        remainingAmount: remAfter,
-        bankName: bank.bank_name,
-        accountNumber: bank.account_number,
-        accountHolder: bank.account_holder,
-        baristaName,
-        receivedAt,
-        hasPhoto: Boolean(selectedFile)
-      });
-    }
-
-    const alertBox = H.el('div', { className: 'tf-alert', role: 'alert', hidden: true });
-    const fileInput = H.el('input', { type: 'file', style: { display: 'none' } });
-    fileInput.accept = 'image/*';
-
-    const pickPhotoBtn = H.el('button', {
-      type: 'button',
-      className: 'tf-btn is-soft',
-      text: 'Pilih / Ambil Foto Bukti',
-      onClick: () => { if (!busyPhoto) fileInput.click(); }
+    const message = buildTransferWaMessage({
+      transactionNumber: txNum,
+      totalTxAmount: txTotal,
+      amount: amt,
+      remainingAmount: remAfter,
+      bankName: bank.bank_name,
+      accountNumber: bank.account_number,
+      accountHolder: bank.account_holder,
+      baristaName,
+      receivedAt,
+      hasPhoto: false
     });
-
-    const removePhotoBtn = H.el('button', {
-      type: 'button',
-      className: 'tf-mini-btn is-danger is-compact',
-      text: 'Hapus Foto',
-      hidden: true,
-      onClick: () => {
-        revokePreview();
-        selectedFile = null;
-        fileInput.value = '';
-        renderPhotoArea();
-        syncWaLink();
-      }
-    });
-
-    const previewWrap = H.el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });
-    const waLink = H.el('a', { className: 'tf-btn is-outline', text: 'Buka WA Owner (Teks)' });
-    waLink.href = '#';
-    waLink.target = '_blank';
-    waLink.rel = 'noopener noreferrer';
 
     const qrisWa = getWa();
-    const hasOwnerWa = Boolean(qrisWa && typeof qrisWa.hasOwnerWaNumber === 'function' && qrisWa.hasOwnerWaNumber());
+    const hasOwnerWa = Boolean(
+      qrisWa &&
+      typeof qrisWa.hasOwnerWaNumber === "function" &&
+      qrisWa.hasOwnerWaNumber() &&
+      typeof qrisWa.buildOwnerWaUrl === "function"
+    );
+    const rawWaUrl = hasOwnerWa ? qrisWa.buildOwnerWaUrl(message) : "";
+    const waUrl = (typeof rawWaUrl === "string" && /^(https:\/\/|whatsapp:\/\/)/i.test(rawWaUrl)) ? rawWaUrl : "";
 
-    function syncWaLink() {
-      if (!hasOwnerWa || !qrisWa || typeof qrisWa.buildOwnerWaUrl !== 'function') { waLink.hidden = true; return; }
-      const url = qrisWa.buildOwnerWaUrl(currentMessage());
-      if (url) { waLink.href = url; waLink.hidden = false; } else { waLink.hidden = true; }
+    const waLink = waUrl ? H.el("a", {
+      className: "tf-btn is-wa",
+      text: "Kirim ke WA Owner"
+    }) : null;
+    if (waLink) {
+      waLink.href = waUrl;
+      waLink.target = "_blank";
+      waLink.rel = "noopener noreferrer";
+      waLink.style.textDecoration = "none";
     }
 
-    function renderPhotoArea() {
-      if (selectedFile && previewUrl) {
-        pickPhotoBtn.textContent = 'Ganti Foto Bukti';
-        removePhotoBtn.hidden = false;
-        const img = H.el('img', { className: 'tf-photo-preview' });
-        img.src = previewUrl;
-        img.alt = 'Pratinjau foto bukti transfer';
-        previewWrap.replaceChildren(
-          img,
-          H.el('div', { className: 'tf-photo-meta', text: 'Siap dibagikan: ' + (selectedFile.name || 'bukti-transfer.jpg') + ' (' + formatFileSize(selectedFile.size) + ')' })
-        );
-      } else {
-        pickPhotoBtn.textContent = 'Pilih / Ambil Foto Bukti';
-        removePhotoBtn.hidden = true;
-        previewWrap.replaceChildren(H.el('div', { className: 'tf-hint', text: 'Ambil foto bukti dari galeri atau langsung jepret pakai kamera HP.' }));
-      }
-    }
-
-    fileInput.addEventListener('change', async () => {
-      alertBox.hidden = true;
-      const raw = fileInput.files && fileInput.files[0];
-      if (!raw) return;
-      if (!isValidImageFile(raw)) {
-        fileInput.value = '';
-        alertBox.textContent = 'Format file harus berupa gambar (JPG, PNG, WebP, atau HEIC).';
-        alertBox.hidden = false;
-        return;
-      }
-      if (raw.size > MAX_PHOTO_BYTES) {
-        fileInput.value = '';
-        alertBox.textContent = 'Ukuran foto terlalu besar (maksimal 20 MB).';
-        alertBox.hidden = false;
-        return;
-      }
-      busyPhoto = true;
-      pickPhotoBtn.disabled = true;
-      pickPhotoBtn.textContent = 'Menyiapkan foto...';
-      try {
-        const ready = await maybeCompressPhoto(raw);
-        revokePreview();
-        selectedFile = ready;
-        previewUrl = (global.URL && typeof global.URL.createObjectURL === 'function') ? global.URL.createObjectURL(ready) : null;
-        renderPhotoArea();
-        syncWaLink();
-      } catch (_err) {
-        alertBox.textContent = 'Gagal membaca foto. Silakan pilih ulang.';
-        alertBox.hidden = false;
-      } finally {
-        busyPhoto = false;
-        pickPhotoBtn.disabled = false;
-        if (!selectedFile) pickPhotoBtn.textContent = 'Pilih / Ambil Foto Bukti';
-      }
-    });
-
-    const shareBtn = H.el('button', {
-      type: 'button',
-      className: 'tf-btn is-wa',
-      text: 'Bagikan ke WA Owner',
+    const copyMsgBtn = H.el("button", {
+      type: "button",
+      className: "tf-btn is-outline",
+      text: "Salin Pesan",
       onClick: async () => {
-        alertBox.hidden = true;
-        const msg = currentMessage();
-        const nav = global.navigator;
-        if (!nav || typeof nav.share !== 'function') {
-          alertBox.textContent = 'Browser HP ini belum mendukung berbagi langsung. Gunakan Salin Pesan + Buka WA Owner dan lampirkan foto manual.';
-          alertBox.hidden = false;
-          return;
-        }
-        try {
-          if (selectedFile && typeof nav.canShare === 'function' && nav.canShare({ files: [selectedFile] })) {
-            await nav.share({ title: 'Bukti Transfer ' + txNum, text: msg, files: [selectedFile] });
-            return;
-          }
-          if (selectedFile) {
-            alertBox.textContent = 'Browser ini belum mendukung kirim foto + teks sekaligus. Teks dibagikan — silakan lampirkan foto manual di WA.';
-            alertBox.hidden = false;
-          }
-          await nav.share({ title: 'Bukti Transfer ' + txNum, text: msg });
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
-          alertBox.textContent = 'Gagal membuka menu bagikan. Gunakan Salin Pesan + Buka WA Owner.';
-          alertBox.hidden = false;
-        }
+        const ok = await copyTextSafe(message);
+        copyMsgBtn.textContent = ok ? "Pesan Tersalin ✓" : "Gagal Menyalin";
+        if (ok && onToast) onToast("Pesan laporan transfer disalin.", "success");
+        global.setTimeout(() => {
+          if (copyMsgBtn.isConnected) copyMsgBtn.textContent = "Salin Pesan";
+        }, 1800);
       }
     });
 
-    const copyMsgBtn = H.el('button', {
-      type: 'button',
-      className: 'tf-btn is-outline',
-      text: 'Salin Pesan',
-      onClick: async () => {
-        const ok = await copyTextSafe(currentMessage());
-        copyMsgBtn.textContent = ok ? 'Pesan Tersalin ✓' : 'Gagal Menyalin';
-        if (ok && onToast) onToast('Pesan laporan transfer disalin.', 'success');
-        global.setTimeout(() => { if (copyMsgBtn.isConnected) copyMsgBtn.textContent = 'Salin Pesan'; }, 1800);
-      }
+    const doneBtn = H.el("button", {
+      type: "button",
+      className: "tf-btn is-outline",
+      text: "Selesai",
+      onClick: () => sheet.close()
     });
 
-    const sheet = openSheet('Kirim Bukti WA', [
-      H.el('div', {
-        className: 'tf-box is-success',
-        text: (replayed ? 'Pembayaran sebelumnya sudah tercatat (tidak ganda). ' : 'Pembayaran Transfer tersimpan. ') +
-          (remAfter > 0 ? 'Sisa tagihan: ' + fmtRupiah(remAfter) + '.' : 'Status nota: Lunas.')
+    const sheet = openSheet("Kirim Bukti WA", [
+      H.el("div", {
+        className: "tf-box is-success",
+        text: (replayed ? "Pembayaran sebelumnya sudah tercatat (tidak ganda). " : "Pembayaran Transfer tersimpan. ") +
+          (remAfter > 0 ? "Sisa tagihan: " + fmtRupiah(remAfter) + "." : "Status nota: Lunas.")
       }),
-      H.el('div', { className: 'tf-box' }, [
-        H.el('div', { className: 'tf-kv' }, [H.el('span', { className: 'tf-kv-label', text: 'Nomor Nota' }), H.el('span', { className: 'tf-kv-val', text: txNum })]),
-        H.el('div', { className: 'tf-kv' }, [H.el('span', { className: 'tf-kv-label', text: 'Bank Tujuan' }), H.el('span', { className: 'tf-kv-val', text: buildBankLabel(bank.bank_name) + ' (' + maskAccountLast4(bank.account_number) + ')' })]),
-        bank.account_holder ? H.el('div', { className: 'tf-kv' }, [H.el('span', { className: 'tf-kv-label', text: 'Atas Nama' }), H.el('span', { className: 'tf-kv-val', text: bank.account_holder })]) : null,
-        showTotalNota ? H.el('div', { className: 'tf-kv' }, [H.el('span', { className: 'tf-kv-label', text: 'Total Nota' }), H.el('span', { className: 'tf-kv-val', text: fmtRupiah(txTotal) })]) : null,
-        H.el('div', { className: 'tf-kv is-total' }, [H.el('span', { className: 'tf-kv-label', text: nominalLabel }), H.el('span', { className: 'tf-kv-val', style: { color: '#047857' }, text: fmtRupiah(amt) })])
+      H.el("div", { className: "tf-box" }, [
+        H.el("div", { className: "tf-kv" }, [H.el("span", { className: "tf-kv-label", text: "Nomor Nota" }), H.el("span", { className: "tf-kv-val", text: txNum })]),
+        H.el("div", { className: "tf-kv" }, [H.el("span", { className: "tf-kv-label", text: "Bank Tujuan" }), H.el("span", { className: "tf-kv-val", text: buildBankLabel(bank.bank_name) + " (" + maskAccountLast4(bank.account_number) + ")" })]),
+        bank.account_holder ? H.el("div", { className: "tf-kv" }, [H.el("span", { className: "tf-kv-label", text: "Atas Nama" }), H.el("span", { className: "tf-kv-val", text: bank.account_holder })]) : null,
+        showTotalNota ? H.el("div", { className: "tf-kv" }, [H.el("span", { className: "tf-kv-label", text: "Total Nota" }), H.el("span", { className: "tf-kv-val", text: fmtRupiah(txTotal) })]) : null,
+        H.el("div", { className: "tf-kv is-total" }, [H.el("span", { className: "tf-kv-label", text: nominalLabel }), H.el("span", { className: "tf-kv-val", style: { color: "#047857" }, text: fmtRupiah(amt) })])
       ]),
-      H.el('div', { className: 'tf-photo-box' }, [
-        H.el('div', { className: 'tf-sec-head' }, [H.el('span', { className: 'tf-sec-title', text: 'Foto Bukti Transfer' }), removePhotoBtn]),
-        fileInput,
-        previewWrap,
-        pickPhotoBtn
-      ]),
-      alertBox,
-      shareBtn,
-      H.el('div', { className: 'tf-hint', text: 'Tip: jika teks tidak ikut otomatis bersama foto di WA, tekan "Salin Pesan" lalu tempel di caption.' }),
-      H.el('div', { className: 'tf-btn-row' }, [copyMsgBtn, waLink]),
-      !hasOwnerWa ? H.el('div', { className: 'tf-hint', text: 'Nomor WA owner belum diisi di assets/js/qris-wa.js.' }) : null,
-      H.el('button', { type: 'button', className: 'tf-btn is-outline', text: 'Selesai / Tutup', onClick: () => sheet.close() })
-    ], { onClose: revokePreview });
+      waLink,
+      waLink
+        ? H.el("div", { className: "tf-hint", text: "Setelah chat WA terbuka, ketuk ikon kamera di WA untuk memotret dan mengirim bukti transfer." })
+        : H.el("div", { className: "tf-hint", text: "Nomor WA owner belum diisi di assets/js/qris-wa.js." }),
+      H.el("div", { className: "tf-btn-row" }, [copyMsgBtn, doneBtn])
+    ]);
 
-    renderPhotoArea();
-    syncWaLink();
     return sheet;
   }
 
