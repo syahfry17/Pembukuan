@@ -593,19 +593,33 @@ button.is-hidden .eye-off { display: inline-block; }
     background-color: #E2E8F0;
   }
 
-  body {
+  html body {
     max-width: 480px;
     margin: 0 auto;
-    min-height: 100dvh;
+    min-height: 0;
     box-shadow: 0 0 36px rgba(15, 23, 42, 0.14);
   }
 
-  .bottom-nav {
-    border-left: 1px solid var(--border);
-    border-right: 1px solid var(--border);
+  html body .worker-page {
+    min-height: 0;
+    padding-bottom: 0;
   }
 
-  .modal-sheet {
+  html body .bottom-nav {
+    position: sticky;
+    bottom: 0;
+    left: auto;
+    transform: none;
+    box-sizing: border-box;
+    width: calc(100% + 32px);
+    max-width: none;
+    margin: 28px -16px 0;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  html body .modal-sheet {
     max-width: 480px;
     width: 100%;
     margin: 0 auto;
