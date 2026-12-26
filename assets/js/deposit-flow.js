@@ -1595,7 +1595,7 @@
     const barChildren = [
       H.el('div', { className: 'dep-bar-top' }, [
         H.el('div', { style: { minWidth: '0' } }, [
-          H.el('div', { className: 'dep-bar-label', text: isAll ? 'Belum Setor' : 'Belum Disetor (Akumulasi)' }),
+          H.el('div', { className: 'dep-bar-label', text: isAll ? 'Belum Setor' : 'Belum Setor' }),
           H.el('div', { className: 'dep-bar-val', text: safeMoney(fmtMoney, amt) }),
           barSubText
             ? H.el('div', { className: 'dep-bar-sub', text: barSubText })
