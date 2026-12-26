@@ -325,6 +325,8 @@
         );
         iconEyeOpen.hidden = !showing;
         iconEyeOff.hidden = showing;
+        iconEyeOpen.style.display = showing ? 'block' : 'none';
+        iconEyeOff.style.display = showing ? 'none' : 'block';
       });
     }
 
