@@ -531,14 +531,6 @@
       }
     });
 
-    els.backupBtn = H.el('button', {
-      type: 'button',
-      className: 'btn-success btn-compact',
-      text: 'Backup JSON Dulu',
-      onClick: () => {
-        if (typeof opts.onBackup === 'function') opts.onBackup();
-      }
-    });
 
     els.cutoffBox = H.el('div', { className: 'purge-cutoff-box', hidden: true });
     els.chips = H.el('div', { className: 'filter-chips', role: 'group', 'aria-label': 'Filter status hapus' });
@@ -547,7 +539,7 @@
       type: 'search',
       className: 'purge-search-input',
       maxlength: '100',
-      placeholder: 'Cari no. nota atau nama pembeli...',
+      placeholder: 'Cari no. nota / nama...',
       'aria-label': 'Cari nota lama'
     });
     els.searchInput.addEventListener('input', () => {
@@ -647,7 +639,7 @@
         ]),
         H.el('span', { className: 'purge-badge', text: 'Manual' })
       ]),
-      H.el('div', { className: 'purge-toggle-row' }, [els.toggleBtn, els.backupBtn]),
+      H.el('div', { className: 'purge-toggle-row' }, [els.toggleBtn]),
       els.panel
     ]);
 
