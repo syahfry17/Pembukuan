@@ -29,6 +29,61 @@
       <section id="errorState" class="card state-card" role="alert" hidden>
         <div class="card-title">Gagal memuat halaman</div>
         <p id="errorMessage" class="card-desc"></p>
+        <button id="retryBtn" class="btn-secondary" type="button">Coba lagi</button>
+      </section>
+
+      <div id="appContent" hidden>
+
+        <!-- Header -->
+        <header class="worker-topbar">
+          <div class="user-chip">
+            <div id="userAvatar" class="avatar" aria-hidden="true">BK</div>
+            <div>
+              <div id="userName" class="user-name">Pekerja</div>
+              <div class="user-sub">GANTI NAMA JADI NAMA WARKOP · Shift Harian</div>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <button id="refreshBtn" class="icon-btn" type="button" aria-label="Segarkan data">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"/>
+                <polyline points="1 20 1 14 7 14"/>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Tab Switcher Pekerja -->
+        <nav id="workerTabs" class="worker-tabs" aria-label="Pilih tampilan catatan"></nav>
+
+        <!-- Pemilih Tanggal (WIB) -->
+        <div id="dateBar" class="date-bar">
+          <button id="prevDateBtn" class="date-nav-btn" type="button" aria-label="Hari sebelumnya">‹</button>
+          <div class="date-input-wrap">
+            <input id="dateInput" class="date-input" type="date" aria-label="Pilih tanggal transaksi">
+          </div>
+          <button id="nextDateBtn" class="date-nav-btn" type="button" aria-label="Hari berikutnya">›</button>
+          <button id="todayBtn" class="date-today-btn" type="button">Hari ini</button>
+        </div>
+
+        <!-- Peringatan saat melihat catatan rekan -->
+        <div id="viewBanner" class="view-banner" role="note" hidden></div>
+
+        <!-- Kartu Ringkasan Saldo / Penjualan -->
+        <section id="summaryCard" class="summary-card" aria-live="polite"></section>
+
+        <!-- Aksi Cepat -->
+        <div class="quick-grid">
+          <button id="quickAddBtn" class="quick-btn" type="button">
+            <span class="quick-ico indigo" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </span>
+            <span class="quick-text">Catat</span>
+          </button>
           <button id="quickItemsBtn" class="quick-btn" type="button">
             <span class="quick-ico emerald" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
