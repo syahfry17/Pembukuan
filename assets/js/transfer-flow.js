@@ -402,8 +402,6 @@
     const listWrap = H.el('div', { className: 'tf-bank-list' });
     const refreshBtn = H.el('button', { type: 'button', className: 'tf-mini-btn is-compact', text: 'Muat Ulang' });
     let loadSeq = 0;
-    let activeTab = 'bank';
-    let bankLoaded = false;
 
     const sheet = openSheet('No. Rekening Owner', [
       H.el('div', { className: 'tf-sec-head' }, [
@@ -419,7 +417,7 @@
       refreshBtn.disabled = true;
       listWrap.replaceChildren(H.el('div', { className: 'tf-box tf-hint', text: 'Memuat rekening aktif...' }));
       const res = await fetchActiveAccounts(client, force);
-      if (seq !== loadSeq || !sheet.isConnected() || activeTab !== 'bank') return;
+      if (seq !== loadSeq || !sheet.isConnected()) return;
       refreshBtn.disabled = false;
       if (!res.ok) {
         listWrap.replaceChildren(
@@ -708,6 +706,8 @@
     let busy = false;
     let confirmDeleteId = null;
     let loadSeq = 0;
+    let activeTab = 'bank';
+    let bankLoaded = false;
 
     const sheet = openSheet('Kelola Rekening Owner', []);
     const listAlert = H.el('div', { className: 'tf-alert', role: 'alert', hidden: true });
@@ -944,7 +944,7 @@
       listAlert.hidden = true;
       sheet.bodyEl.replaceChildren(H.el('div', { className: 'tf-box tf-hint', text: 'Memuat daftar rekening...' }));
       const res = isSuperAdmin ? await fetchAllAccounts(client) : await fetchActiveAccounts(client, true);
-      if (seq !== loadSeq || !sheet.isConnected()) return;
+      if (seq !== loadSeq || !sheet.isConnected() || activeTab !== 'bank') return;
       if (!res.ok) {
         sheet.bodyEl.replaceChildren(
           H.el('div', { className: 'tf-alert', text: readableError(res.error, 'Gagal memuat daftar rekening.') }),
