@@ -528,7 +528,89 @@
     dom.dashSummaryCard.replaceChildren(...nodes.filter(Boolean));
   }
 
+  const chartQtyCache = new Map();
+  let chartTipToken = 0;
+
+  async function fetchDayCups(dateStr) {
+    if (chartQtyCache.has(dateStr)) {
+      return chartQtyCache.get(dateStr);
+    }
+
+    const workers = state.profilesById
+      ? Array.from(state.profilesById.values()).filter((w) => w && w.id)
+      : [];
+
+    if (workers.length === 0) {
+      return { ok: false, errorMessage: 'Daftar akun pekerja belum siap. Muat ulang halaman.' };
+    }
+
+    const results = await Promise.all(
+      workers.map((w) =>
+        state.client.rpc('get_worker_items_summary', {
+          p_date: dateStr,
+          p_worker_id: w.id
+        })
+      )
+    );
+
+    const byProduct = new Map();
+    let totalQty = 0;
+    let totalSubtotal = 0;
+
+    for (let i = 0; i < results.length; i += 1) {
+      const res = results[i];
+      if (!res || res.error) {
+        const mapped = H.mapRpcError(res ? res.error : null);
+        if (mapped && mapped.isAuth) {
+          return { ok: false, isAuth: true, errorMessage: mapped.message };
+        }
+        return {
+          ok: false,
+          errorMessage: (mapped && mapped.message) ? mapped.message : 'Gagal memuat jumlah gelas.'
+        };
+      }
+
+      const rows = Array.isArray(res.data) ? res.data : [];
+      rows.forEach((it) => {
+        const qty = Number(it.total_qty || 0);
+        const sub = Number(it.total_subtotal || 0);
+        const safeQty = Number.isFinite(qty) && qty > 0 ? qty : 0;
+        const safeSub = Number.isFinite(sub) && sub > 0 ? sub : 0;
+        totalQty += safeQty;
+        totalSubtotal += safeSub;
+
+        const name = String(it.product_name || 'Menu').trim() || 'Menu';
+        const key = name.toLowerCase();
+        const prev = byProduct.get(key);
+        if (prev) {
+          prev.qty += safeQty;
+          prev.subtotal += safeSub;
+        } else {
+          byProduct.set(key, { name, qty: safeQty, subtotal: safeSub });
+        }
+      });
+    }
+
+    const items = Array.from(byProduct.values()).sort((a, b) => {
+      if (b.qty !== a.qty) return b.qty - a.qty;
+      return a.name.localeCompare(b.name, 'id');
+    });
+
+    const payload = {
+      ok: true,
+      totalQty,
+      totalSubtotal,
+      workerCount: workers.length,
+      items
+    };
+    chartQtyCache.set(dateStr, payload);
+    return payload;
+  }
+
   function render7DayChart(days, endDate) {
+    chartQtyCache.clear();
+    chartTipToken += 1;
+
     dom.dashChartCard.replaceChildren();
     if (!Array.isArray(days) || days.length === 0) {
       dom.dashChartCard.appendChild(
@@ -580,36 +662,190 @@
       return;
     }
 
-    const chartEl = H.el('div', { className: 'bar-chart', role: 'img', 'aria-label': 'Grafik batang penjualan dan uang diterima 7 hari terakhir' });
+    const chartEl = H.el('div', {
+      className: 'bar-chart',
+      role: 'group',
+      'aria-label': 'Grafik batang penjualan dan uang diterima 7 hari terakhir'
+    });
+    const tipBox = H.el('div', {
+      className: 'chart-tip',
+      role: 'status',
+      'aria-live': 'polite'
+    }, [
+      H.el('span', {
+        className: 'chart-tip-hint',
+        text: 'Ketuk batang grafik untuk lihat jumlah gelas terjual.'
+      })
+    ]);
+
+    const barButtons = [];
+    let selectedKey = null;
+
+    function resetTip() {
+      chartTipToken += 1;
+      selectedKey = null;
+      barButtons.forEach((b) => {
+        b.classList.remove('is-selected');
+        b.setAttribute('aria-pressed', 'false');
+      });
+      tipBox.classList.remove('is-open');
+      tipBox.replaceChildren(
+        H.el('span', {
+          className: 'chart-tip-hint',
+          text: 'Ketuk batang grafik untuk lihat jumlah gelas terjual.'
+        })
+      );
+    }
+
+    async function selectDay(d, btn, forceReload) {
+      const dateKey = String(d.date || '');
+      if (!forceReload && selectedKey === dateKey) {
+        resetTip();
+        return;
+      }
+
+      const myToken = ++chartTipToken;
+      selectedKey = dateKey;
+      barButtons.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
+
+      const sVal = Number(d.sales_total || 0);
+      const cVal = Number(d.cash_received || 0);
+
+      const closeBtn = H.el('button', {
+        type: 'button',
+        className: 'chart-tip-close',
+        'aria-label': 'Tutup rincian hari ini',
+        text: '×'
+      });
+      closeBtn.addEventListener('click', resetTip);
+
+      const qtySlot = H.el('div', {
+        className: 'chart-tip-qty',
+        text: sVal > 0 ? 'Menghitung gelas terjual...' : '0 gelas terjual'
+      });
+      const extraSlot = H.el('div', { className: 'chart-tip-extra' });
+
+      tipBox.classList.add('is-open');
+      tipBox.replaceChildren(
+        H.el('div', { className: 'chart-tip-head' }, [
+          H.el('span', { className: 'chart-tip-date', text: H.formatDateLabelWib(dateKey) }),
+          closeBtn
+        ]),
+        qtySlot,
+        H.el('div', { className: 'chart-tip-stats' }, [
+          H.el('span', { text: 'Penjualan: ' + H.formatRupiah(sVal) }),
+          H.el('span', { text: 'Uang Diterima: ' + H.formatRupiah(cVal) })
+        ]),
+        extraSlot
+      );
+
+      if (sVal <= 0) return;
+
+      try {
+        const info = await fetchDayCups(dateKey);
+        if (myToken !== chartTipToken || !tipBox.isConnected) return;
+
+        if (!info.ok) {
+          if (info.isAuth) {
+            global.location.replace('../index.html?reason=inactive');
+            return;
+          }
+          qtySlot.classList.add('is-err');
+          qtySlot.textContent = info.errorMessage || 'Gagal memuat jumlah gelas.';
+          const retryBtn = H.el('button', {
+            type: 'button',
+            className: 'chart-tip-retry',
+            text: 'Coba lagi'
+          });
+          retryBtn.addEventListener('click', () => selectDay(d, btn, true));
+          extraSlot.replaceChildren(retryBtn);
+          return;
+        }
+
+        qtySlot.classList.remove('is-err');
+        qtySlot.textContent = info.totalQty + ' gelas terjual';
+
+        const extraNodes = [];
+        if (info.items.length > 0) {
+          const listEl = H.el('div', { className: 'chart-tip-items' });
+          info.items.forEach((it) => {
+            listEl.appendChild(
+              H.el('div', { className: 'chart-tip-item' }, [
+                H.el('span', { className: 'chart-tip-item-name', text: it.name }),
+                H.el('span', { className: 'chart-tip-item-qty', text: it.qty + ' gelas' })
+              ])
+            );
+          });
+          extraNodes.push(listEl);
+        }
+
+        if (info.totalSubtotal !== sVal) {
+          extraNodes.push(
+            H.el('div', {
+              className: 'chart-tip-note',
+              text: 'Subtotal dari ' + info.workerCount + ' akun: ' + H.formatRupiah(info.totalSubtotal)
+            })
+          );
+        }
+        extraSlot.replaceChildren(...extraNodes);
+      } catch (_err) {
+        if (myToken !== chartTipToken || !tipBox.isConnected) return;
+        qtySlot.classList.add('is-err');
+        qtySlot.textContent = 'Koneksi terputus saat memuat jumlah gelas.';
+        const retryBtn = H.el('button', {
+          type: 'button',
+          className: 'chart-tip-retry',
+          text: 'Coba lagi'
+        });
+        retryBtn.addEventListener('click', () => selectDay(d, btn, true));
+        extraSlot.replaceChildren(retryBtn);
+      }
+    }
+
     days.forEach((d) => {
       const sVal = Number(d.sales_total || 0);
       const cVal = Number(d.cash_received || 0);
       const sPct = sVal > 0 ? Math.max(4, Math.round((sVal / maxVal) * 100)) : 2;
       const cPct = cVal > 0 ? Math.max(4, Math.round((cVal / maxVal) * 100)) : 2;
 
-      chartEl.appendChild(
-        H.el('div', {
-          className: 'bar-group',
-          title:
-            H.formatDateLabelWib(d.date) +
-            ' — Penjualan: ' + H.formatRupiah(sVal) +
-            ', Uang Diterima: ' + H.formatRupiah(cVal)
-        }, [
-          H.el('div', { className: 'bar-pair' }, [
-            H.el('div', {
-              className: 'bar-col sales',
-              style: { height: sPct + '%', opacity: sVal > 0 ? '1' : '0.2' }
-            }),
-            H.el('div', {
-              className: 'bar-col cash',
-              style: { height: cPct + '%', opacity: cVal > 0 ? '1' : '0.2' }
-            })
-          ]),
-          H.el('span', { className: 'bar-label', text: shortDayLabel(d.date) })
-        ])
-      );
+      const btn = H.el('button', {
+        type: 'button',
+        className: 'bar-group',
+        'aria-pressed': 'false',
+        'aria-label':
+          H.formatDateLabelWib(d.date) +
+          ', Penjualan ' + H.formatRupiah(sVal) +
+          ', Uang Diterima ' + H.formatRupiah(cVal) +
+          '. Ketuk untuk lihat jumlah gelas.',
+        title:
+          H.formatDateLabelWib(d.date) +
+          ' — Penjualan: ' + H.formatRupiah(sVal) +
+          ', Uang Diterima: ' + H.formatRupiah(cVal)
+      }, [
+        H.el('span', { className: 'bar-pair' }, [
+          H.el('span', {
+            className: 'bar-col sales',
+            style: { height: sPct + '%', opacity: sVal > 0 ? '1' : '0.2' }
+          }),
+          H.el('span', {
+            className: 'bar-col cash',
+            style: { height: cPct + '%', opacity: cVal > 0 ? '1' : '0.2' }
+          })
+        ]),
+        H.el('span', { className: 'bar-label', text: shortDayLabel(d.date) })
+      ]);
+
+      btn.addEventListener('click', () => selectDay(d, btn, false));
+      barButtons.push(btn);
+      chartEl.appendChild(btn);
     });
+
     dom.dashChartCard.appendChild(chartEl);
+    dom.dashChartCard.appendChild(tipBox);
 
     const tbody = H.el('tbody');
     days.slice().reverse().forEach((d) => {
