@@ -12,13 +12,22 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/style.css?v=1.1.7">
+  <link rel="stylesheet" href="../assets/css/style.css?v=pwa1">
   <link rel="stylesheet" href="../assets/css/worker.css?v=1.2.4">
   <link rel="stylesheet" href="../assets/css/admin.css?v=1.0.1">
   <link rel="stylesheet" href="../assets/css/deposit-flow.css?v=1.0.1">
   <link rel="stylesheet" href="../assets/css/transfer-flow.css?v=1.0.0">
   <link rel="stylesheet" href="../assets/css/admin-purge.css?v=1.0.1">
   <script src="../assets/js/perf-guard.js" defer></script>
+  <!-- PWA-BNCOPPEE -->
+  <meta name="theme-color" content="#302C80">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="B&amp;N Coppee">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../assets/img/apple-touch-icon.png">
 </head>
 <body class="worker-body">
   <main class="worker-page">
@@ -305,6 +314,14 @@
         return window.BKAdmin.start(ctx);
       }
     });
+  </script>
+  <!-- SW-BNCOPPEE -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>

@@ -586,3 +586,28 @@ body {
 button .eye-off,
 button.is-hidden .eye-open { display: none; }
 button.is-hidden .eye-off { display: inline-block; }
+
+/* === PWA-DESKTOP-FRAME === */
+@media (min-width: 520px) {
+  html {
+    background-color: #E2E8F0;
+  }
+
+  body {
+    max-width: 480px;
+    margin: 0 auto;
+    min-height: 100dvh;
+    box-shadow: 0 0 36px rgba(15, 23, 42, 0.14);
+  }
+
+  .bottom-nav {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+
+  .modal-sheet {
+    max-width: 480px;
+    width: 100%;
+    margin: 0 auto;
+  }
+}
