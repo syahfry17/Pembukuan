@@ -1887,13 +1887,26 @@
       const footer = [];
       if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
         footer.push(
-          H.el('button', {
-            type: 'button',
-            className: 'btn-qris',
-            style: { width: '100%', marginBottom: '8px' },
-            text: 'QRIS',
-            onClick: () => openQrisModal(tx)
-          })
+          H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
+            H.el('button', {
+              type: 'button',
+              className: 'btn-qris',
+              text: 'QRIS',
+              onClick: () => openQrisModal(tx)
+            }),
+            H.el('button', {
+              type: 'button',
+              className: 'btn-transfer',
+              text: 'Transfer',
+              onClick: () => window.BKTransfer && window.BKTransfer.openTransferModal({
+                client: A.client,
+                tx,
+                baristaName: state.me ? state.me.full_name : 'Barista',
+                onToast: showToast,
+                onSaved: () => { if (typeof loadDay === 'function') loadDay(); }
+              })
+            })
+          ])
         );
         footer.push(
           H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [
@@ -3506,4 +3519,18 @@
       loadOpenDebtBadge();
     }
   };
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var btn = document.getElementById("quickBankBtn");
+    if (btn) {
+      btn.addEventListener("click", function () {
+        if (window.BKTransfer && typeof window.BKTransfer.openAccountsViewer === "function") {
+          window.BKTransfer.openAccountsViewer({
+            client: (window.BKAuth || {}).client,
+            onToast: typeof showToast === "function" ? showToast : null
+          });
+        }
+      });
+    }
+  });
 })(window);

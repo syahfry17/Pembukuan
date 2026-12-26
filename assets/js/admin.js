@@ -2703,7 +2703,21 @@
       if (tx.payment_status !== 'cancelled') {
         if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
           footer.push(
-            H.el('button', { type: 'button', className: 'btn-qris', style: { width: '100%', marginBottom: '8px' }, text: 'QRIS', onClick: () => openQrisModal(tx) })
+            H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
+              H.el('button', { type: 'button', className: 'btn-qris', text: 'QRIS', onClick: () => openQrisModal(tx) }),
+              H.el('button', {
+                type: 'button',
+                className: 'btn-transfer',
+                text: 'Transfer',
+                onClick: () => window.BKTransfer && window.BKTransfer.openTransferModal({
+                  client: A.client,
+                  tx,
+                  baristaName: state.me ? state.me.full_name : 'Admin',
+                  onToast: showToast,
+                  onSaved: () => { if (typeof refreshAll === 'function') refreshAll(); }
+                })
+              })
+            ])
           );
           footer.push(
             H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
@@ -4916,4 +4930,21 @@
       switchSection('dash');
     }
   };
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var btn = document.getElementById("dashQuickBank");
+    if (btn) {
+      btn.addEventListener("click", function () {
+        if (window.BKTransfer && typeof window.BKTransfer.openManageAccountsModal === "function") {
+          var isSA = false;
+          try { isSA = Boolean(state && state.me && state.me.role === "super_admin"); } catch (_e) {}
+          window.BKTransfer.openManageAccountsModal({
+            client: (window.BKAuth || {}).client,
+            isSuperAdmin: isSA,
+            onToast: typeof showToast === "function" ? showToast : null
+          });
+        }
+      });
+    }
+  });
 })(window);
