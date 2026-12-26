@@ -534,15 +534,15 @@
     const o = opts || {};
     const client = o.client;
     const tx = o.tx;
-    const onToast = typeof o.onToast === 'function' ? o.onToast : null;
-    const onSaved = typeof o.onSaved === 'function' ? o.onSaved : null;
-    const baristaName = o.baristaName || 'Barista';
+    const onToast = typeof o.onToast === "function" ? o.onToast : null;
+    const onSaved = typeof o.onSaved === "function" ? o.onSaved : null;
+    const baristaName = o.baristaName || "Barista";
     if (!client || !tx) return;
 
     const rem = Math.trunc(Number(tx.remaining_amount) || 0);
     const txTotal = Math.trunc(Number(tx.total_amount) || 0);
-    if (tx.payment_status === 'cancelled') { if (onToast) onToast('Transaksi sudah dibatalkan.', 'error'); return; }
-    if (rem <= 0) { if (onToast) onToast('Transaksi ini sudah lunas.', 'info'); return; }
+    if (tx.payment_status === "cancelled") { if (onToast) onToast("Transaksi sudah dibatalkan.", "error"); return; }
+    if (!Number.isSafeInteger(rem) || rem <= 0) { if (onToast) onToast("Transaksi ini sudah lunas.", "info"); return; }
 
     let accounts = [];
     let selectedBank = null;
@@ -551,51 +551,38 @@
     let isSubmitting = false;
     let loadSeq = 0;
 
-    const alertBox = H.el('div', { className: 'tf-alert', role: 'alert', hidden: true });
-    const bankWrap = H.el('div', { className: 'tf-bank-list' });
-    const bankErr = H.el('div', { className: 'tf-field-err', hidden: true });
-    const refreshBankBtn = H.el('button', { type: 'button', className: 'tf-mini-btn is-compact', text: 'Muat Ulang' });
+    const alertBox = H.el("div", { className: "tf-alert", role: "alert", hidden: true });
+    const bankWrap = H.el("div", { className: "tf-bank-list" });
+    const bankErr = H.el("div", { className: "tf-field-err", hidden: true });
+    const refreshBankBtn = H.el("button", { type: "button", className: "tf-mini-btn is-compact", text: "Muat Ulang" });
 
-    const amountInput = H.el('input', { id: 'tfPayAmount', className: 'tf-input', type: 'text', placeholder: 'Contoh: ' + String(rem) });
-    amountInput.setAttribute('inputmode', 'numeric');
-    amountInput.setAttribute('autocomplete', 'off');
-    const amountErr = H.el('div', { className: 'tf-field-err', hidden: true });
+    const saveBtn = H.el("button", { type: "button", className: "tf-btn is-primary", text: "Simpan Bayar", disabled: true });
+    const cancelBtn = H.el("button", { type: "button", className: "tf-btn is-outline", text: "Batal" });
 
-    const fillFullBtn = H.el('button', {
-      type: 'button',
-      className: 'tf-mini-btn is-compact',
-      text: 'Isi Lunas (' + fmtRupiah(rem) + ')',
-      onClick: () => { amountInput.value = String(rem); amountErr.hidden = true; alertBox.hidden = true; }
-    });
-
-    const saveBtn = H.el('button', { type: 'button', className: 'tf-btn is-primary', text: 'Simpan Bayar', disabled: true });
-    const cancelBtn = H.el('button', { type: 'button', className: 'tf-btn is-outline', text: 'Batal' });
-
-    const sheet = openSheet('Transfer · ' + (tx.transaction_number || 'Nota'), [
-      H.el('div', { className: 'tf-box' }, [
-        H.el('div', { className: 'tf-kv' }, [H.el('span', { className: 'tf-kv-label', text: 'Pembeli' }), H.el('span', { className: 'tf-kv-val', text: tx.buyer_name || '-' })]),
-        txTotal > 0 && txTotal !== rem ? H.el('div', { className: 'tf-kv' }, [H.el('span', { className: 'tf-kv-label', text: 'Total Nota' }), H.el('span', { className: 'tf-kv-val', text: fmtRupiah(txTotal) })]) : null,
-        H.el('div', { className: 'tf-kv is-total' }, [H.el('span', { className: 'tf-kv-label', text: 'Sisa Tagihan' }), H.el('span', { className: 'tf-kv-val', style: { color: '#3730A3' }, text: fmtRupiah(rem) })])
+    const sheet = openSheet("Transfer · " + (tx.transaction_number || "Nota"), [
+      H.el("div", { className: "tf-box" }, [
+        H.el("div", { className: "tf-kv" }, [H.el("span", { className: "tf-kv-label", text: "Pembeli" }), H.el("span", { className: "tf-kv-val", text: tx.buyer_name || "-" })]),
+        txTotal > 0 && txTotal !== rem ? H.el("div", { className: "tf-kv" }, [H.el("span", { className: "tf-kv-label", text: "Total Nota" }), H.el("span", { className: "tf-kv-val", text: fmtRupiah(txTotal) })]) : null,
+        H.el("div", { className: "tf-kv is-total" }, [H.el("span", { className: "tf-kv-label", text: "Sisa Tagihan" }), H.el("span", { className: "tf-kv-val", style: { color: "#3730A3" }, text: fmtRupiah(rem) })])
       ]),
-      H.el('div', { className: 'tf-box is-info tf-hint', text: 'Alur: Tunjukkan nomor rekening → pembeli transfer → foto bukti pakai kamera HP → pilih bank & isi nominal → Simpan Bayar.' }),
-      H.el('div', { className: 'tf-sec-head' }, [H.el('span', { className: 'tf-sec-title', text: '1. Pilih & Tunjukkan Rekening' }), refreshBankBtn]),
+      H.el("div", { className: "tf-box is-info tf-hint", text: "Alur: Tunjukkan nomor rekening → pembeli transfer pas sesuai nominal → pilih bank → Simpan Bayar → kirim bukti via WA." }),
+      H.el("div", { className: "tf-sec-head" }, [H.el("span", { className: "tf-sec-title", text: "1. Pilih & Tunjukkan Rekening" }), refreshBankBtn]),
       bankWrap,
       bankErr,
-      H.el('div', null, [
-        H.el('div', { className: 'tf-sec-head', style: { marginBottom: '5px' } }, [H.el('label', { for: 'tfPayAmount', className: 'tf-sec-title', text: '2. Nominal Transfer (Pas)' }), fillFullBtn]),
-        amountInput,
-        H.el('div', { className: 'tf-hint', style: { marginTop: '4px' }, text: 'Tanpa kode unik. Sesuaikan nominal di bukti transfer pembeli.' }),
-        amountErr
+      H.el("div", null, [
+        H.el("div", { className: "tf-sec-head", style: { marginBottom: "5px" } }, [
+          H.el("span", { className: "tf-sec-title", text: "2. Nominal Transfer (Terkunci)" })
+        ]),
+        H.el("div", { className: "tf-box is-info", style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } }, [
+          H.el("span", { className: "tf-kv-label", style: { color: "#3730A3", fontWeight: "600" }, text: "Wajib Lunas Penuh" }),
+          H.el("span", { className: "tf-kv-val", style: { color: "#3730A3", fontWeight: "700" }, text: fmtRupiah(rem) })
+        ]),
+        H.el("div", { className: "tf-hint", style: { marginTop: "4px" }, text: "Nominal otomatis terkunci pas sebesar sisa tagihan (tanpa kode unik). Pastikan angka di bukti transfer pembeli sama persis sebelum menekan Simpan Bayar." })
       ]),
       alertBox,
       saveBtn,
       cancelBtn
     ]);
-
-    function currentParsedAmountOrZero() {
-      const p = H.parseRupiahInput(amountInput.value, 1, rem);
-      return p && p.valid ? p.value : 0;
-    }
 
     function renderBanks() {
       if (accounts.length === 0) { saveBtn.disabled = true; return; }
@@ -604,7 +591,7 @@
         selected: Boolean(selectedBank && selectedBank.id === b.id),
         disabled: isSubmitting,
         onToast,
-        getShowAmount: () => currentParsedAmountOrZero() || rem,
+        getShowAmount: () => rem,
         onSelect: (chosen) => {
           if (isSubmitting) return;
           selectedBank = chosen;
@@ -620,22 +607,22 @@
       const seq = ++loadSeq;
       refreshBankBtn.disabled = true;
       saveBtn.disabled = true;
-      bankWrap.replaceChildren(H.el('div', { className: 'tf-box tf-hint', text: 'Memuat rekening owner...' }));
+      bankWrap.replaceChildren(H.el("div", { className: "tf-box tf-hint", text: "Memuat rekening owner..." }));
       const res = await fetchActiveAccounts(client, force);
       if (seq !== loadSeq || !sheet.isConnected()) return;
       refreshBankBtn.disabled = false;
       if (!res.ok) {
         accounts = []; selectedBank = null;
         bankWrap.replaceChildren(
-          H.el('div', { className: 'tf-alert', text: readableError(res.error, 'Gagal memuat daftar rekening owner.') }),
-          H.el('button', { type: 'button', className: 'tf-btn is-outline', text: 'Coba lagi', onClick: () => loadBanks(true) })
+          H.el("div", { className: "tf-alert", text: readableError(res.error, "Gagal memuat daftar rekening owner.") }),
+          H.el("button", { type: "button", className: "tf-btn is-outline", text: "Coba lagi", onClick: () => loadBanks(true) })
         );
         return;
       }
       accounts = res.accounts;
       if (accounts.length === 0) {
         selectedBank = null;
-        bankWrap.replaceChildren(H.el('div', { className: 'tf-box is-warn tf-hint', text: 'Belum ada rekening aktif. Minta Super Admin (CEO) menambahkan rekening dulu.' }));
+        bankWrap.replaceChildren(H.el("div", { className: "tf-box is-warn tf-hint", text: "Belum ada rekening aktif. Minta Super Admin (CEO) menambahkan rekening dulu." }));
         return;
       }
       selectedBank = (selectedBank && accounts.find((b) => b.id === selectedBank.id)) || accounts[0];
@@ -648,66 +635,53 @@
       saveBtn.disabled = isSubmitting || accounts.length === 0;
       cancelBtn.disabled = isSubmitting;
       refreshBankBtn.disabled = isSubmitting;
-      fillFullBtn.disabled = isSubmitting;
-      amountInput.disabled = isSubmitting;
-      saveBtn.textContent = isSubmitting ? 'Menyimpan...' : 'Simpan Bayar';
+      saveBtn.textContent = isSubmitting ? "Menyimpan..." : "Simpan Bayar";
       renderBanks();
     }
 
-    amountInput.addEventListener('input', () => { amountErr.hidden = true; alertBox.hidden = true; });
-    refreshBankBtn.addEventListener('click', () => { if (!isSubmitting) loadBanks(true); });
-    cancelBtn.addEventListener('click', () => { if (!isSubmitting) sheet.close(); });
+    refreshBankBtn.addEventListener("click", () => { if (!isSubmitting) loadBanks(true); });
+    cancelBtn.addEventListener("click", () => { if (!isSubmitting) sheet.close(); });
 
-    saveBtn.addEventListener('click', async () => {
+    saveBtn.addEventListener("click", async () => {
       if (isSubmitting) return;
-      alertBox.hidden = true; bankErr.hidden = true; amountErr.hidden = true;
+      alertBox.hidden = true; bankErr.hidden = true;
 
-      let hasErr = false;
-      if (!selectedBank) { bankErr.textContent = 'Pilih rekening bank tujuan terlebih dahulu.'; bankErr.hidden = false; hasErr = true; }
-
-      const rawVal = String(amountInput.value || '').trim();
-      const parsedOk = rawVal === '' ? null : H.parseRupiahInput(rawVal, 1, rem);
-      if (rawVal === '') {
-        amountErr.textContent = 'Nominal transfer wajib diisi.'; amountErr.hidden = false; hasErr = true;
-      } else if (!parsedOk || !parsedOk.valid) {
-        const pZero = H.parseRupiahInput(rawVal, 0, 1000000000);
-        if (pZero && pZero.valid && pZero.value === 0) amountErr.textContent = 'Nominal transfer harus lebih dari Rp0.';
-        else if (pZero && pZero.valid && pZero.value > rem) amountErr.textContent = 'Nominal melebihi sisa tagihan (' + fmtRupiah(rem) + ').';
-        else amountErr.textContent = 'Masukkan nominal angka yang valid (Rp1 s/d ' + fmtRupiah(rem) + ').';
-        amountErr.hidden = false; hasErr = true;
+      if (!selectedBank) {
+        bankErr.textContent = "Pilih rekening bank tujuan terlebih dahulu.";
+        bankErr.hidden = false;
+        return;
       }
-      if (hasErr) return;
 
-      const amount = parsedOk.value;
+      const amount = rem;
       const bankSnap = { id: selectedBank.id, bank_name: selectedBank.bank_name, account_number: selectedBank.account_number, account_holder: selectedBank.account_holder };
       const note = buildTransferNote(bankSnap);
-      const sig = JSON.stringify({ txId: tx.id, amount, method: 'transfer', note });
+      const sig = JSON.stringify({ txId: tx.id, amount, method: "transfer", note });
       if (draftSig !== sig || !draftKey) { draftSig = sig; draftKey = H.generateUuid(); }
 
       setBusy(true);
       try {
-        const { data, error } = await client.rpc('record_payment', {
+        const { data, error } = await client.rpc("record_payment", {
           p_idempotency_key: draftKey,
           p_transaction_id: tx.id,
           p_amount: amount,
           p_note: note,
-          p_payment_method: 'transfer'
+          p_payment_method: "transfer"
         });
         if (error) {
-          if (String(error.message || '').indexOf('IDEMPOTENCY_CONFLICT') === 0) { draftKey = null; draftSig = null; }
-          alertBox.textContent = readableError(error, 'Gagal menyimpan pembayaran transfer.');
+          if (String(error.message || "").indexOf("IDEMPOTENCY_CONFLICT") === 0) { draftKey = null; draftSig = null; }
+          alertBox.textContent = readableError(error, "Gagal menyimpan pembayaran transfer.");
           alertBox.hidden = false;
           return;
         }
         const resData = data || {};
         draftKey = null; draftSig = null;
         setBusy(false);
-        if (onToast) onToast(resData.replayed ? 'Pembayaran transfer sudah tercatat.' : 'Pembayaran transfer tersimpan.', 'success');
+        if (onToast) onToast(resData.replayed ? "Pembayaran transfer sudah tercatat." : "Pembayaran transfer tersimpan.", "success");
         if (onSaved) { try { onSaved(resData); } catch (_cbErr) {} }
         sheet.close();
         openTransferShareModal({ result: resData, bank: bankSnap, transactionNumber: tx.transaction_number, totalTxAmount: txTotal, amount, baristaName, onToast });
       } catch (_err) {
-        alertBox.textContent = 'Koneksi terputus saat menyimpan. Tekan "Simpan Bayar" lagi untuk mengulang (tidak akan tercatat ganda).';
+        alertBox.textContent = "Koneksi terputus saat menyimpan. Tekan tombol Simpan Bayar lagi untuk mengulang (tidak akan tercatat ganda).";
         alertBox.hidden = false;
       } finally {
         if (sheet.isConnected()) setBusy(false);
