@@ -321,7 +321,7 @@
       return btn;
     };
 
-    dom.dashTabs.appendChild(makeTab('all', 'Semua Toko', null));
+    dom.dashTabs.appendChild(makeTab('all', 'Semua Warkop', null));
     state.profiles
       .filter((p) => p.is_active === true)
       .forEach((p) => {
@@ -421,7 +421,7 @@
       H.el('div', { className: 'sc-top' }, [
         H.el('span', {
           className: 'sc-label',
-          text: 'TOTAL TOKO · ' + H.formatDateLabelWib(data.date)
+          text: 'TOTAL WARKOP · ' + H.formatDateLabelWib(data.date)
         }),
         makeEyeButton(() => renderAdminSummaryCard(data))
       ]),
@@ -451,7 +451,7 @@
             summary: state.lastUnremitted,
             workerInfo: null,
             workerId: 'all',
-            labelName: 'Semua Toko',
+            labelName: 'Semua Warkop',
             fmtMoney: displayMoney,
             getProfileName: getUserName,
             onAfterSave: loadDashSummary,
@@ -981,7 +981,7 @@
     const isAll = state.dashWorkerTab === 'all';
 
     if (isAll) {
-      renderSummaryLoading(dom.dashSummaryCard, 'TOTAL TOKO', '');
+      renderSummaryLoading(dom.dashSummaryCard, 'TOTAL WARKOP', '');
       dom.dashChartCard.replaceChildren(
         H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
         H.el('p', { className: 'chart-sub', text: 'Memuat grafik...' })
@@ -997,7 +997,7 @@
             global.location.replace('../index.html?reason=inactive');
             return;
           }
-          renderSummaryError(dom.dashSummaryCard, 'TOTAL TOKO', mapped.message, '', loadDashSummary);
+          renderSummaryError(dom.dashSummaryCard, 'TOTAL WARKOP', mapped.message, '', loadDashSummary);
           dom.dashChartCard.replaceChildren(
             H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
             H.el('p', { className: 'chart-sub', text: 'Gagal memuat grafik.' })
@@ -1014,7 +1014,7 @@
         if (token !== state.dashSummaryToken) return;
         renderSummaryError(
           dom.dashSummaryCard,
-          'TOTAL TOKO',
+          'TOTAL WARKOP',
           'Koneksi terputus saat memuat ringkasan.',
           '',
           loadDashSummary

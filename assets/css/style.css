@@ -580,4 +580,4 @@ body {
 }
 
 /* HIDE-EMPTY-CHART-TIP */
-.chart-tip:has(.chart-tip-hint:empty) { display: none; }
+.chart-tip:has(.chart-tip-hint:empty) { display: none !important; }
