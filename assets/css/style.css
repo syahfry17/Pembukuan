@@ -581,3 +581,8 @@ body {
 
 /* HIDE-EMPTY-CHART-TIP */
 .chart-tip:has(.chart-tip-hint:empty) { display: none !important; }
+
+/* SUMMARY-EYE-TOGGLE */
+button .eye-off,
+button.is-hidden .eye-open { display: none; }
+button.is-hidden .eye-off { display: inline-block; }
