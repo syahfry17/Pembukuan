@@ -316,17 +316,14 @@
 
     if (togglePasswordBtn && iconEyeOpen && iconEyeOff) {
       togglePasswordBtn.addEventListener('click', () => {
-        const showing = passwordInput.type === 'text';
-        passwordInput.type = showing ? 'password' : 'text';
-        togglePasswordBtn.setAttribute('aria-pressed', String(!showing));
+        const show = passwordInput.type === 'password';
+        passwordInput.type = show ? 'text' : 'password';
+        togglePasswordBtn.classList.toggle('show', show);
+        togglePasswordBtn.setAttribute('aria-pressed', String(show));
         togglePasswordBtn.setAttribute(
           'aria-label',
-          showing ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi'
+          show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
         );
-        iconEyeOpen.hidden = !showing;
-        iconEyeOff.hidden = showing;
-        iconEyeOpen.style.display = showing ? 'block' : 'none';
-        iconEyeOff.style.display = showing ? 'none' : 'block';
       });
     }
 

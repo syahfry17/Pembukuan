@@ -569,3 +569,12 @@ body {
 }
 
 .pw-toggle svg[hidden] { display: none !important; }
+
+/* TOGGLE-MATA-SHOW */
+.pw-toggle #iconEyeOff,
+.pw-toggle.show #iconEyeOpen {
+  display: none;
+}
+.pw-toggle.show #iconEyeOff {
+  display: block;
+}
