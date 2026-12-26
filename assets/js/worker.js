@@ -1898,13 +1898,24 @@
               type: 'button',
               className: 'btn-transfer',
               text: 'Transfer',
-              onClick: () => window.BKTransfer && window.BKTransfer.openTransferModal({
-                client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
-                tx,
-                baristaName: state.me ? state.me.full_name : 'Barista',
-                onToast: showToast,
-                onSaved: () => { if (typeof loadDay === 'function') loadDay(); }
-              })
+              onClick: () => {
+                const sb = (typeof state !== "undefined" && state.client) || (typeof A !== "undefined" && (A.client || A.supabase)) || window.supabase;
+                if (!window.BKTransfer || typeof window.BKTransfer.openTransferModal !== "function") {
+                  if (typeof showToast === "function") showToast("Modul Transfer belum termuat. Muat ulang halaman.");
+                  return;
+                }
+                if (!sb) {
+                  if (typeof showToast === "function") showToast("Koneksi Supabase belum siap.");
+                  return;
+                }
+                window.BKTransfer.openTransferModal({
+                  client: sb,
+                  tx,
+                  baristaName: state.me ? state.me.full_name : "Barista",
+                  onToast: showToast,
+                  onSaved: () => { if (typeof loadDay === "function") loadDay(); }
+                });
+              }
             })
           ])
         );
