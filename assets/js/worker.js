@@ -2462,6 +2462,14 @@
             return;
           }
 
+          if (global.BKPaymentSettings && typeof global.BKPaymentSettings.ensureLoaded === 'function') {
+            const psRes = await global.BKPaymentSettings.ensureLoaded(state.client);
+            if (!psRes.ok && !psRes.usedCache) {
+              alertBox.textContent = psRes.error || 'Pengaturan QRIS gagal dimuat dari server.';
+              alertBox.hidden = false;
+              return;
+            }
+          }
           const payload = global.BKQris.buildDynamicQris(totalAmt);
           global.BKQris.renderQrToCanvas(canvas, payload, 240);
 
@@ -2959,6 +2967,14 @@
           return;
         }
 
+        if (global.BKPaymentSettings && typeof global.BKPaymentSettings.ensureLoaded === 'function') {
+          const psRes = await global.BKPaymentSettings.ensureLoaded(state.client);
+          if (!psRes.ok && !psRes.usedCache) {
+            alertBox.textContent = psRes.error || 'Pengaturan QRIS gagal dimuat dari server.';
+            alertBox.hidden = false;
+            return;
+          }
+        }
         const payload = global.BKQris.buildDynamicQris(totalAmt);
         global.BKQris.renderQrToCanvas(canvas, payload, 240);
 

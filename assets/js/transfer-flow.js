@@ -402,6 +402,8 @@
     const listWrap = H.el('div', { className: 'tf-bank-list' });
     const refreshBtn = H.el('button', { type: 'button', className: 'tf-mini-btn is-compact', text: 'Muat Ulang' });
     let loadSeq = 0;
+    let activeTab = 'bank';
+    let bankLoaded = false;
 
     const sheet = openSheet('No. Rekening Owner', [
       H.el('div', { className: 'tf-sec-head' }, [
@@ -417,7 +419,7 @@
       refreshBtn.disabled = true;
       listWrap.replaceChildren(H.el('div', { className: 'tf-box tf-hint', text: 'Memuat rekening aktif...' }));
       const res = await fetchActiveAccounts(client, force);
-      if (seq !== loadSeq || !sheet.isConnected()) return;
+      if (seq !== loadSeq || !sheet.isConnected() || activeTab !== 'bank') return;
       refreshBtn.disabled = false;
       if (!res.ok) {
         listWrap.replaceChildren(
@@ -688,6 +690,9 @@
       }
     });
 
+    if (global.BKPaymentSettings && typeof global.BKPaymentSettings.ensureLoaded === 'function') {
+      global.BKPaymentSettings.ensureLoaded(client);
+    }
     loadBanks(false);
   }
 
@@ -839,10 +844,59 @@
       }
     }
 
+    function buildTabBar() {
+      return H.el('div', { className: 'tf-btn-row', style: { marginBottom: '10px' } }, [
+        H.el('button', {
+          type: 'button',
+          className: 'tf-btn ' + (activeTab === 'bank' ? 'is-primary' : 'is-outline'),
+          style: { minHeight: '44px' },
+          text: 'Rekening',
+          onClick: () => {
+            if (activeTab === 'bank' || busy) return;
+            activeTab = 'bank';
+            if (bankLoaded) renderList();
+            else loadList();
+          }
+        }),
+        H.el('button', {
+          type: 'button',
+          className: 'tf-btn ' + (activeTab === 'settings' ? 'is-primary' : 'is-outline'),
+          style: { minHeight: '44px' },
+          text: 'QRIS & WA',
+          onClick: () => {
+            if (activeTab === 'settings' || busy) return;
+            activeTab = 'settings';
+            renderSettingsView();
+          }
+        })
+      ]);
+    }
+
+    function renderSettingsView() {
+      sheet.setTitle('Kelola Rekening & QRIS');
+      const wrap = H.el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+      sheet.bodyEl.replaceChildren(buildTabBar(), wrap);
+      if (!global.BKPaymentSettings || typeof global.BKPaymentSettings.renderSettingsTab !== 'function') {
+        wrap.replaceChildren(
+          H.el('div', { className: 'tf-alert', text: 'Modul pengaturan QRIS belum termuat. Muat ulang halaman.' }),
+          H.el('button', { type: 'button', className: 'tf-btn is-outline', text: 'Tutup', onClick: () => sheet.close() })
+        );
+        return;
+      }
+      global.BKPaymentSettings.renderSettingsTab(wrap, {
+        client,
+        isSuperAdmin,
+        onToast,
+        onClose: () => sheet.close(),
+        isActiveTab: () => activeTab === 'settings'
+      });
+    }
+
     function renderList() {
-      sheet.setTitle('Kelola Rekening Owner');
+      sheet.setTitle('Kelola Rekening & QRIS');
       const count = activeCount();
       const children = [
+        buildTabBar(),
         listAlert,
         H.el('div', { className: 'tf-sec-head' }, [
           H.el('span', { className: 'tf-badge is-slot', text: 'Aktif: ' + count + ' / ' + MAX_ACTIVE_ACCOUNTS + ' rekening' }),
@@ -899,6 +953,7 @@
         return;
       }
       rows = res.accounts;
+      bankLoaded = true;
       renderList();
     }
 

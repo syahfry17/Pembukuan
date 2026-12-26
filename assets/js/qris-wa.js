@@ -2,7 +2,19 @@
   'use strict';
 
   // Ganti nomor WA owner di bawah ini (format 628xxxxxxxxxx, tanpa +, spasi, atau 0 di depan)
-  const OWNER_WA_NUMBER = '6282274353131';
+  const DEFAULT_OWNER_WA_NUMBER = '6282274353131';
+  let activeOwnerWaNumber = DEFAULT_OWNER_WA_NUMBER;
+
+  function setOwnerWaNumber(raw) {
+    const norm = normalizeWaNumber(raw);
+    if (!norm) return false;
+    activeOwnerWaNumber = norm;
+    return true;
+  }
+
+  function getOwnerWaNumber() {
+    return activeOwnerWaNumber;
+  }
 
   function normalizeWaNumber(raw) {
     const str = String(raw || '').trim();
@@ -17,7 +29,7 @@
   }
 
   function hasOwnerWaNumber() {
-    return normalizeWaNumber(OWNER_WA_NUMBER).length > 0;
+    return normalizeWaNumber(activeOwnerWaNumber).length > 0;
   }
 
   function formatRupiah(value) {
@@ -99,7 +111,7 @@
   }
 
   function buildOwnerWaUrl(message) {
-    const phone = normalizeWaNumber(OWNER_WA_NUMBER);
+    const phone = normalizeWaNumber(activeOwnerWaNumber);
     if (!phone) return '';
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(String(message || ''));
   }
@@ -267,6 +279,9 @@
   }
 
   global.BKQrisWa = {
+    normalizeWaNumber,
+    setOwnerWaNumber,
+    getOwnerWaNumber,
     hasOwnerWaNumber,
     formatRupiah,
     formatWaktuWib,
