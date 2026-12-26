@@ -5005,4 +5005,27 @@
       });
     }
   });
+
+  // Mount kartu Bersihkan Nota Lama (> 90 Hari) di tab Laporan
+  (function initAdminPurgeMount() {
+    const mountEl = document.getElementById('repPurgeMount');
+    if (!mountEl || !window.BKAdminPurge || typeof window.BKAdminPurge.mount !== 'function') return;
+    const sbClient =
+      (typeof state !== 'undefined' && state.client) ||
+      (typeof A !== 'undefined' && (A.client || A.supabase)) ||
+      window.supabase;
+    if (!sbClient) return;
+    window.BKAdminPurge.mount({
+      container: mountEl,
+      client: sbClient,
+      onBackup: () => {
+        const btn = document.getElementById('repExportJsonBtn');
+        if (btn) btn.click();
+      },
+      onAfterPurge: () => {
+        const btn = document.getElementById('repLoadBtn') || document.querySelector('#tabLaporan button[type="submit"]');
+        if (btn) btn.click();
+      }
+    });
+  })();
 })(window);
