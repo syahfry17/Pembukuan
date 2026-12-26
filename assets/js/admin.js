@@ -2710,7 +2710,7 @@
                 className: 'btn-transfer',
                 text: 'Transfer',
                 onClick: () => window.BKTransfer && window.BKTransfer.openTransferModal({
-                  client: A.client,
+                  client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
                   tx,
                   baristaName: state.me ? state.me.full_name : 'Admin',
                   onToast: showToast,
@@ -4939,7 +4939,7 @@
           var isSA = false;
           try { isSA = Boolean(state && state.me && state.me.role === "super_admin"); } catch (_e) {}
           window.BKTransfer.openManageAccountsModal({
-            client: (window.BKAuth || {}).client,
+            client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
             isSuperAdmin: isSA,
             onToast: typeof showToast === "function" ? showToast : null
           });

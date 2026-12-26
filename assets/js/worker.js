@@ -1899,7 +1899,7 @@
               className: 'btn-transfer',
               text: 'Transfer',
               onClick: () => window.BKTransfer && window.BKTransfer.openTransferModal({
-                client: A.client,
+                client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
                 tx,
                 baristaName: state.me ? state.me.full_name : 'Barista',
                 onToast: showToast,
@@ -3526,7 +3526,7 @@
       btn.addEventListener("click", function () {
         if (window.BKTransfer && typeof window.BKTransfer.openAccountsViewer === "function") {
           window.BKTransfer.openAccountsViewer({
-            client: (window.BKAuth || {}).client,
+            client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
             onToast: typeof showToast === "function" ? showToast : null
           });
         }
