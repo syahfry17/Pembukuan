@@ -785,12 +785,11 @@
   }
 
   function createMethodSelector(initialMethod, onChange) {
-    let selected = initialMethod || 'cash';
     const options = [
       { id: 'cash', label: 'Tunai' },
-      { id: 'qris', label: 'QRIS' },
-      { id: 'transfer', label: 'Transfer' }
+      { id: 'qris', label: 'QRIS' }
     ];
+    let selected = options.some((o) => o.id === initialMethod) ? initialMethod : 'cash';
     const buttons = [];
     const wrap = H.el('div', { className: 'pay-method-row', role: 'group', 'aria-label': 'Metode pembayaran' });
 
@@ -1887,13 +1886,41 @@
       const footer = [];
       if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
         footer.push(
-          H.el('button', {
-            type: 'button',
-            className: 'btn-qris',
-            style: { width: '100%', marginBottom: '8px' },
-            text: 'QRIS',
-            onClick: () => openQrisModal(tx)
-          })
+          H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
+            H.el('button', {
+              type: 'button',
+              className: 'btn-qris',
+              text: 'QRIS',
+              onClick: () => openQrisModal(tx)
+            }),
+            H.el('button', {
+              type: 'button',
+              className: 'btn-transfer',
+              text: 'Transfer',
+              onClick: () => {
+                const sb = (typeof state !== "undefined" && state.client) || (typeof A !== "undefined" && (A.client || A.supabase)) || window.supabase;
+                if (!window.BKTransfer || typeof window.BKTransfer.openTransferModal !== "function") {
+                  if (typeof showToast === "function") showToast("Modul Transfer belum termuat. Muat ulang halaman.");
+                  return;
+                }
+                if (!sb) {
+                  if (typeof showToast === "function") showToast("Koneksi Supabase belum siap.");
+                  return;
+                }
+                window.BKTransfer.openTransferModal({
+                  client: sb,
+                  tx,
+                  baristaName: state.me ? state.me.full_name : "Barista",
+                  onToast: showToast,
+                  onSaved: () => {
+                  if (typeof loadActiveView === "function") loadActiveView();
+                  if (typeof loadOpenDebtBadge === "function") loadOpenDebtBadge();
+                  if (typeof openDetailModal === "function") openDetailModal(tx.id);
+                }
+                });
+              }
+            })
+          ])
         );
         footer.push(
           H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [
@@ -3506,4 +3533,30 @@
       loadOpenDebtBadge();
     }
   };
+
+  function bindQuickBankBtn() {
+    var btn = document.getElementById("quickBankBtn");
+    if (!btn || btn.dataset.bkBound === "1") return;
+    btn.dataset.bkBound = "1";
+    btn.addEventListener("click", function () {
+      var sb = (typeof state !== "undefined" && state.client) || (typeof A !== "undefined" && (A.client || A.supabase)) || window.supabase;
+      if (!window.BKTransfer || typeof window.BKTransfer.openAccountsViewer !== "function") {
+        if (typeof showToast === "function") showToast("Modul Transfer belum termuat. Muat ulang halaman.");
+        return;
+      }
+      if (!sb) {
+        if (typeof showToast === "function") showToast("Koneksi Supabase belum siap.");
+        return;
+      }
+      window.BKTransfer.openAccountsViewer({
+        client: sb,
+        onToast: typeof showToast === "function" ? showToast : null
+      });
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindQuickBankBtn);
+  } else {
+    bindQuickBankBtn();
+  }
 })(window);

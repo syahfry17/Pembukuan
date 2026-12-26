@@ -1074,12 +1074,11 @@
   }
 
   function createMethodSelector(initialMethod, onChange) {
-    let selected = initialMethod || 'cash';
     const options = [
       { id: 'cash', label: 'Tunai' },
-      { id: 'qris', label: 'QRIS' },
-      { id: 'transfer', label: 'Transfer' }
+      { id: 'qris', label: 'QRIS' }
     ];
+    let selected = options.some((o) => o.id === initialMethod) ? initialMethod : 'cash';
     const buttons = [];
     const wrap = H.el('div', { className: 'pay-method-row', role: 'group', 'aria-label': 'Metode pembayaran' });
 
@@ -2724,7 +2723,11 @@
                     tx,
                     baristaName: state.me ? state.me.full_name : "Admin",
                     onToast: showToast,
-                    onSaved: () => { if (typeof refreshAll === "function") refreshAll(); }
+                    onSaved: () => {
+                    if (typeof refreshCurrentSection === "function") refreshCurrentSection();
+                    if (typeof loadOpenDebtBadge === "function") loadOpenDebtBadge();
+                    if (typeof openDetailModal === "function") openDetailModal(tx.id);
+                  }
                   });
                 }
               })
@@ -4950,7 +4953,7 @@
           var isSA = false;
           try { isSA = Boolean(state && state.me && state.me.role === "super_admin"); } catch (_e) {}
           window.BKTransfer.openManageAccountsModal({
-            client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
+            client: (typeof state !== 'undefined' && state.client) || (typeof A !== 'undefined' && (A.client || A.supabase)) || window.supabase,
             isSuperAdmin: isSA,
             onToast: typeof showToast === "function" ? showToast : null
           });
