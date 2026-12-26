@@ -1519,7 +1519,7 @@
         ]),
         H.el('p', {
           className: 'hint-text',
-          text: 'Transaksi baru disimpan dengan status awal Belum Lunas. Jika pembeli langsung bayar, lanjut tekan "QRIS", "Bayar Cicil", atau "Tandai Lunas" di layar berikutnya.'
+          text: 'Transaksi baru disimpan dengan status awal Belum Lunas. Jika pembeli langsung bayar, lanjut tekan "QRIS", "Bayar Cicil", atau "Bayar Lunas" di layar berikutnya.'
         })
       ],
       [
@@ -1933,7 +1933,7 @@
             H.el('button', {
               type: 'button',
               className: 'btn-success',
-              text: 'Tandai Lunas',
+              text: 'Bayar Lunas',
               onClick: () => openConfirmFullPayModal(tx)
             })
           ])
@@ -3362,7 +3362,7 @@
         H.el('p', {
           className: 'hint-text',
           style: { marginTop: '12px' },
-          text: 'Untuk koreksi transaksi, pembatalan, atau reset kata sandi, hubungi Super Admin GANTI NAMA JADI NAMA WARKOP.'
+          text: 'Untuk koreksi transaksi, pembatalan, atau reset kata sandi, hubungi Super Admin B & N Coppee.'
         })
       ],
       [logoutModalBtn]

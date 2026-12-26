@@ -567,3 +567,5 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+.pw-toggle svg[hidden] { display: none !important; }

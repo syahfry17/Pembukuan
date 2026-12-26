@@ -1585,7 +1585,7 @@
     }
 
     const barSubText = approvedExp > 0
-      ? 'Sudah dikurangi belanja sah: ' + safeMoney(fmtMoney, approvedExp)
+      ? ''
       : (isAdmin && isAll && pendingCount === 0)
         ? 'Belum ada ajuan setoran dari barista.'
         : (isAdmin && !isAll && !pendingReqId && amt > 0)

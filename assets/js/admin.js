@@ -2736,7 +2736,7 @@
           footer.push(
             H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
               H.el('button', { type: 'button', className: 'btn-secondary', text: 'Bayar Cicil', onClick: () => openInstallmentModal(tx) }),
-              H.el('button', { type: 'button', className: 'btn-success', text: 'Tandai Lunas', onClick: () => openConfirmFullPayModal(tx) })
+              H.el('button', { type: 'button', className: 'btn-success', text: 'Bayar Lunas', onClick: () => openConfirmFullPayModal(tx) })
             ])
           );
         }

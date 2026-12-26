@@ -347,7 +347,7 @@
 
   function buildReceiptText(tx, items, creatorName) {
     const lines = [];
-    lines.push('GANTI NAMA JADI NAMA WARKOP');
+    lines.push('B & N Coppee');
     lines.push('No: ' + (tx.transaction_number || '-'));
     lines.push('Tanggal: ' + formatDateTimeWib(tx.created_at));
     lines.push('Pembeli: ' + (tx.buyer_name || '-'));
