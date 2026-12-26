@@ -4734,7 +4734,6 @@
     });
 
     dom.dashQuickAdd.addEventListener('click', openNewTransactionModal);
-    dom.dashQuickDebt.addEventListener('click', () => switchSection('debt'));
     dom.dashQuickExport.addEventListener('click', () => switchSection('report'));
 
     dom.dashSubtabTx.addEventListener('click', () => {
@@ -4881,7 +4880,6 @@
       dashSummaryCard: g('dashSummaryCard'),
       dashChartCard: g('dashChartCard'),
       dashQuickAdd: g('dashQuickAdd'),
-      dashQuickDebt: g('dashQuickDebt'),
       dashQuickExport: g('dashQuickExport'),
       dashSubtabTx: g('dashSubtabTx'),
       dashSubtabItems: g('dashSubtabItems'),

@@ -3416,7 +3416,6 @@
     });
 
     dom.quickAddBtn.addEventListener('click', openNewTransactionModal);
-    dom.quickDebtBtn.addEventListener('click', () => switchTab('debt'));
     dom.quickItemsBtn.addEventListener('click', () => switchSubTab('items'));
 
     dom.subtabTx.addEventListener('click', () => switchSubTab('transactions'));
@@ -3491,7 +3490,6 @@
       viewBanner: document.getElementById('viewBanner'),
       summaryCard: document.getElementById('summaryCard'),
       quickAddBtn: document.getElementById('quickAddBtn'),
-      quickDebtBtn: document.getElementById('quickDebtBtn'),
       quickItemsBtn: document.getElementById('quickItemsBtn'),
       subtabs: document.getElementById('subtabs'),
       subtabTx: document.getElementById('subtabTx'),
