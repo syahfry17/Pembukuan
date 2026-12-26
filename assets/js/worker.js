@@ -1887,37 +1887,13 @@
       const footer = [];
       if (tx.payment_status === 'unpaid' || tx.payment_status === 'partial') {
         footer.push(
-          H.el('div', { className: 'btn-row', style: { marginTop: '0', marginBottom: '8px' } }, [
-            H.el('button', {
-              type: 'button',
-              className: 'btn-qris',
-              text: 'QRIS',
-              onClick: () => openQrisModal(tx)
-            }),
-            H.el('button', {
-              type: 'button',
-              className: 'btn-transfer',
-              text: 'Transfer',
-              onClick: () => {
-                const sb = (typeof state !== "undefined" && state.client) || (typeof A !== "undefined" && (A.client || A.supabase)) || window.supabase;
-                if (!window.BKTransfer || typeof window.BKTransfer.openTransferModal !== "function") {
-                  if (typeof showToast === "function") showToast("Modul Transfer belum termuat. Muat ulang halaman.");
-                  return;
-                }
-                if (!sb) {
-                  if (typeof showToast === "function") showToast("Koneksi Supabase belum siap.");
-                  return;
-                }
-                window.BKTransfer.openTransferModal({
-                  client: sb,
-                  tx,
-                  baristaName: state.me ? state.me.full_name : "Barista",
-                  onToast: showToast,
-                  onSaved: () => { if (typeof loadDay === "function") loadDay(); }
-                });
-              }
-            })
-          ])
+          H.el('button', {
+            type: 'button',
+            className: 'btn-qris',
+            style: { width: '100%', marginBottom: '8px' },
+            text: 'QRIS',
+            onClick: () => openQrisModal(tx)
+          })
         );
         footer.push(
           H.el('div', { className: 'btn-row', style: { marginTop: '0' } }, [
@@ -3530,18 +3506,4 @@
       loadOpenDebtBadge();
     }
   };
-
-  document.addEventListener("DOMContentLoaded", function () {
-    var btn = document.getElementById("quickBankBtn");
-    if (btn) {
-      btn.addEventListener("click", function () {
-        if (window.BKTransfer && typeof window.BKTransfer.openAccountsViewer === "function") {
-          window.BKTransfer.openAccountsViewer({
-            client: (typeof A !== 'undefined' && (A.supabase || A.client)) || window.supabase,
-            onToast: typeof showToast === "function" ? showToast : null
-          });
-        }
-      });
-    }
-  });
 })(window);
