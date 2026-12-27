@@ -2873,13 +2873,9 @@
         return;
       }
       const numEl = H.el('span', { className: 'item-editor-num', text: 'Item' });
-      const nameInput = H.el('input', {
-        type: 'text',
-        className: 'input',
-        maxlength: '100',
-        list: 'menuSuggestions',
-        value: prefill ? prefill.product_name : ''
-      });
+      const nameInput = (window.ProductMenu && typeof window.ProductMenu.createSelectElement === 'function')
+        ? window.ProductMenu.createSelectElement(prefill ? prefill.product_name : '', 'input')
+        : H.el('input', { type: 'text', className: 'input', maxlength: '100', list: 'menuSuggestions', value: prefill ? prefill.product_name : '' });
       const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
       const qtyInput = H.el('input', {
         type: 'text',
@@ -3328,7 +3324,9 @@
     function addRow() {
       if (rows.length >= 100) return;
       const numEl = H.el('span', { className: 'item-editor-num', text: 'Item' });
-      const nameInput = H.el('input', { type: 'text', className: 'input', maxlength: '100', list: 'menuSuggestions', placeholder: 'Nama produk' });
+      const nameInput = (window.ProductMenu && typeof window.ProductMenu.createSelectElement === 'function')
+        ? window.ProductMenu.createSelectElement('', 'input')
+        : H.el('input', { type: 'text', className: 'input', maxlength: '100', list: 'menuSuggestions', placeholder: 'Nama produk' });
       const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
       const qtyInput = H.el('input', { type: 'text', inputmode: 'numeric', className: 'input', value: '1' });
       const qtyErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });

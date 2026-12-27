@@ -450,10 +450,50 @@
     renderList();
   }
 
+  function createSelectElement(selectedValue, className) {
+    const select = makeEl('select', { className: className || 'input' });
+    const fillOptions = (menus) => {
+      const prev = select.value || selectedValue || '';
+      select.replaceChildren();
+      select.appendChild(makeEl('option', { value: '', textContent: '-- Pilih menu --' }));
+      let found = false;
+      (menus || []).forEach((m) => {
+        const opt = makeEl('option', { value: m.name, textContent: m.name });
+        if (prev && prev === m.name) {
+          opt.selected = true;
+          found = true;
+        }
+        select.appendChild(opt);
+      });
+      if (prev && !found) {
+        const legacy = makeEl('option', { value: prev, textContent: prev + ' (menu lama)' });
+        legacy.selected = true;
+        select.appendChild(legacy);
+      }
+    };
+
+    if (cachedMenus) {
+      fillOptions(cachedMenus.filter((m) => m.is_active));
+    } else {
+      select.appendChild(makeEl('option', { value: selectedValue || '', textContent: selectedValue || 'Memuat menu...' }));
+    }
+
+    fetchMenus({ onlyActive: true })
+      .then((menus) => fillOptions(menus))
+      .catch(() => {
+        if (!select.options.length) {
+          select.appendChild(makeEl('option', { value: '', textContent: 'Gagal memuat menu' }));
+        }
+      });
+
+    return select;
+  }
+
   window.ProductMenu = {
     fetchMenus,
     clearCache,
     buildSelectElement,
+    createSelectElement,
     openManagerModal,
   };
 })();

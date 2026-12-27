@@ -1261,14 +1261,9 @@
       }
 
       const numEl = H.el('span', { className: 'item-editor-num', text: 'Item' });
-      const nameInput = H.el('input', {
-        type: 'text',
-        className: 'input',
-        maxlength: '100',
-        placeholder: 'Nama produk',
-        list: 'menuSuggestions',
-        autocapitalize: 'sentences'
-      });
+      const nameInput = (window.ProductMenu && typeof window.ProductMenu.createSelectElement === 'function')
+        ? window.ProductMenu.createSelectElement('', 'input')
+        : H.el('input', { type: 'text', className: 'input', maxlength: '100', placeholder: 'Nama produk', list: 'menuSuggestions', autocapitalize: 'sentences' });
       const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
 
       const qtyInput = H.el('input', {
