@@ -1,0 +1,138 @@
+=== 1. PAGINATION / LIMIT / RANGE ===
+assets/js/admin.js:223:      .order('role', { ascending: false })
+assets/js/admin.js:224:      .order('full_name', { ascending: true });
+assets/js/admin.js:1382:      .order('created_at', { ascending: false })
+assets/js/admin.js:1383:      .order('id', { ascending: false });
+assets/js/admin.js:1397:      const { data, error } = await query.range(from, to);
+assets/js/admin.js:1481:      .order('created_at', { ascending: false })
+assets/js/admin.js:1482:      .order('id', { ascending: false });
+assets/js/admin.js:1499:        query.range(from, to)
+assets/js/admin.js:1703:        .order('created_at', { ascending: true })
+assets/js/admin.js:1704:        .order('id', { ascending: true })
+assets/js/admin.js:1705:        .range(offset, offset + chunkSize - 1);
+assets/js/admin.js:2184:      .order('created_at', { ascending: false })
+assets/js/admin.js:2185:      .order('id', { ascending: false });
+assets/js/admin.js:2192:      const { data, error } = await query.range(from, to);
+assets/js/admin.js:2542:          .order('created_at', { ascending: true }),
+assets/js/admin.js:2547:          .order('received_at', { ascending: true })
+assets/js/deposit-flow.js:137:      .order('created_at', { ascending: true });
+assets/js/deposit-flow.js:354:            .order('deposited_at', { ascending: false })
+assets/js/deposit-flow.js:355:            .order('id', { ascending: false })
+assets/js/deposit-flow.js:356:            .limit(PAGE_SIZE + 1);
+assets/js/deposit-flow.js:392:            .order('created_at', { ascending: false })
+assets/js/deposit-flow.js:393:            .order('id', { ascending: false })
+assets/js/deposit-flow.js:394:            .limit(PAGE_SIZE + 1);
+assets/js/deposit-flow.js:853:        .order('created_at', { ascending: true });
+assets/js/deposit-flow.js:992:          .order('created_at', { ascending: true })
+assets/js/deposit-flow.js:1288:          .order('created_at', { ascending: false })
+assets/js/perf-guard.js:16:    if (o.orderBy && typeof q.order === 'function') q = q.order(o.orderBy, { ascending: Boolean(o.ascending) });
+assets/js/perf-guard.js:17:    if (typeof q.range === 'function') q = q.range(from, to);
+assets/js/worker.js:99:      .order('role', { ascending: false })
+assets/js/worker.js:100:      .order('full_name', { ascending: true });
+assets/js/worker.js:914:      .order('created_at', { ascending: false })
+assets/js/worker.js:915:      .order('id', { ascending: false });
+assets/js/worker.js:949:      const { data, error } = await query.range(from, to);
+assets/js/worker.js:1676:          .order('created_at', { ascending: true }),
+assets/js/worker.js:1681:          .order('received_at', { ascending: true })
+assets/js/transfer-flow.js:148:        .order('sort_order', { ascending: true })
+assets/js/transfer-flow.js:149:        .order('bank_name', { ascending: true })
+assets/js/transfer-flow.js:150:        .limit(20);
+assets/js/transfer-flow.js:165:        .order('is_active', { ascending: false })
+assets/js/transfer-flow.js:166:        .order('sort_order', { ascending: true })
+assets/js/transfer-flow.js:167:        .order('bank_name', { ascending: true })
+assets/js/transfer-flow.js:168:        .limit(30);
+
+=== 2. LAZY LOADING GAMBAR ===
+assets/js/admin-purge.js:293:      state.loading = true;
+assets/js/admin-purge.js:306:        state.loading = false;
+assets/js/admin-purge.js:336:        state.loading = false;
+
+=== 3. POTENSI N+1 (QUERY DI SEKITAR LOOP) ===
+assets/js/admin-purge.js:66:      state.selected.forEach((it) => {
+assets/js/admin-purge.js:120:      state.rows.forEach((row) => {
+assets/js/admin-purge.js:156:      STATUS_FILTERS.forEach((f) => {
+assets/js/admin-purge.js:210:      state.rows.forEach((row) => {
+assets/js/admin.js:90:    const parts = today.split('-').map(Number);
+assets/js/admin.js:212:      .forEach((name) => {
+assets/js/admin.js:230:    state.profiles.forEach((p) => {
+assets/js/admin.js:327:      .forEach((p) => {
+assets/js/admin.js:377:    ].forEach((opt) => {
+assets/js/admin.js:431:    for (const [tag, attrs] of paths) {
+assets/js/admin.js:433:      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+assets/js/admin.js:547:      const parts = data.cross_worker_breakdown.map(
+assets/js/admin.js:578:      workers.map((w) =>
+assets/js/admin.js:590:    for (let i = 0; i < results.length; i += 1) {
+assets/js/admin.js:604:      rows.forEach((it) => {
+assets/js/admin.js:717:      barButtons.forEach((b) => {
+assets/js/admin.js:739:      barButtons.forEach((b) => {
+assets/js/admin.js:805:          info.items.forEach((it) => {
+assets/js/admin.js:839:    days.forEach((d) => {
+assets/js/admin.js:881:    days.slice().reverse().forEach((d) => {
+assets/js/admin.js:948:      data.forEach((p) => {
+assets/js/admin.js:989:    }, items.map((it, idx) =>
+assets/js/admin.js:1116:      buttons.forEach((b) => {
+assets/js/admin.js:1123:    options.forEach((opt) => {
+assets/js/admin.js:1145:        buttons.forEach((b) => { b.disabled = Boolean(flag); });
+assets/js/admin.js:1155:    rows.forEach((tx) => {
+assets/js/admin.js:1169:      data.forEach((p) => {
+assets/js/admin.js:1224:      payMeta.methods.forEach((m) => {
+assets/js/admin.js:1276:          .forEach((p) => {
+assets/js/admin.js:1337:        rows.forEach((it) => {
+assets/js/admin.js:1425:      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, false, payMetaByTx.get(tx.id))));
+assets/js/admin.js:1450:    ].forEach((opt) => {
+assets/js/admin.js:1543:      visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, true, payMetaByTx.get(tx.id))));
+assets/js/admin.js:1645:      shownDays.forEach((d) => {
+assets/js/admin.js:1748:      const lines = [header.map(csvCell).join(',')];
+assets/js/admin.js:1749:      rows.forEach((tx) => {
+assets/js/admin.js:1764:            .map(csvCell)
+assets/js/admin.js:1801:      const ids = txs.map((t) => t.id);
+assets/js/admin.js:1806:      for (let i = 0; i < ids.length; i += 50) {
+assets/js/admin.js:1828:        profiles: state.profiles.map((p) => ({
+assets/js/admin.js:1887:      state.profiles.forEach((p) => {
+assets/js/admin.js:1967:      paletteBtns.forEach((entry) => {
+assets/js/admin.js:1973:    PALETTE.forEach((c) => {
+assets/js/admin.js:2156:    AUDIT_FILTERS.forEach((opt) => {
+assets/js/admin.js:2212:      visible.forEach((log) => {
+assets/js/admin.js:2360:    keys.forEach((k) => {
+assets/js/admin.js:2626:            ? items.map((it) =>
+assets/js/admin.js:2662:            ? payments.map((p) => {
+assets/js/admin.js:2845:      rows.forEach((r, idx) => {
+assets/js/admin.js:2938:    (currentItems && currentItems.length > 0 ? currentItems : [null]).forEach(addRow);
+assets/js/admin.js:2984:        rows.forEach((r) => {
+assets/js/admin.js:3312:      rows.forEach((r, idx) => {
+assets/js/admin.js:3387:        rows.forEach((r) => {
+assets/js/deposit-flow.js:98:      data.forEach((row) => {
+assets/js/deposit-flow.js:140:    data.forEach((item) => {
+assets/js/deposit-flow.js:151:    items.forEach((it) => {
+assets/js/deposit-flow.js:381:          rows.forEach((d) => frag.appendChild(buildDepositCard(d)));
+assets/js/deposit-flow.js:418:          const expByReq = await fetchExpensesForRequests(client, rows.map((r) => r.id));
+assets/js/deposit-flow.js:422:          rows.forEach((r) => frag.appendChild(buildRequestCard(r, expByReq[r.id])));
+assets/js/deposit-flow.js:532:      rows.forEach((r) => {
+assets/js/deposit-flow.js:573:      rows.forEach((row, idx) => {
+assets/js/deposit-flow.js:626:      for (let i = 0; i < rows.length; i += 1) {
+assets/js/deposit-flow.js:880:      const expMap = await fetchExpensesForRequests(client, rows.map((r) => r.id));
+assets/js/deposit-flow.js:882:      rows.forEach((r) => {
+assets/js/deposit-flow.js:934:    rows.forEach((w) => {
+assets/js/deposit-flow.js:1027:      const approvedExpIds = expenses.map((e) => e.id).sort();
+assets/js/deposit-flow.js:1101:        expenses.forEach((item) => {
+assets/js/deposit-flow.js:1376:        legacyExpenses.forEach((item) => {
+assets/js/helpers.js:127:    const parts = dateStr.split('-').map(Number);
+assets/js/helpers.js:138:    const parts = dateStr.split('-').map(Number);
+assets/js/helpers.js:210:      Object.keys(props).forEach((key) => {
+assets/js/helpers.js:218:          Object.keys(val).forEach((dk) => {
+assets/js/helpers.js:222:          Object.keys(val).forEach((sk) => {
+assets/js/helpers.js:235:      children.forEach((child) => {
+assets/js/helpers.js:288:    for (let i = 0; i < prefixes.length; i += 1) {
+assets/js/helpers.js:357:      items.forEach((it) => {
+assets/js/helpers.js:389:    const [ty, tm, td] = txDateStr.split('-').map(Number);
+assets/js/helpers.js:390:    const [ny, nm, nd] = nowDateStr.split('-').map(Number);
+assets/js/perf-guard.js:28:    for (let i = 0; i < list.length; i += 1) {
+assets/js/qrcode.js:48:        for (var row = 0; row < moduleCount; row += 1) {
+
+=== 4. PEMANGGILAN TABEL JARANG BERUBAH (CEK CACHE) ===
+assets/js/transfer-flow.js:145:        .from('bank_accounts')
+assets/js/transfer-flow.js:163:        .from('bank_accounts')
+assets/js/transfer-flow.js:770:            ? await client.from('bank_accounts').update(payload).eq('id', existing.id)
+assets/js/transfer-flow.js:771:            : await client.from('bank_accounts').insert(payload);
+assets/js/transfer-flow.js:813:        const { error } = await client.from('bank_accounts').update({ is_active: nextVal }).eq('id', row.id);
+assets/js/transfer-flow.js:832:        const { error } = await client.from('bank_accounts').delete().eq('id', row.id);
