@@ -281,6 +281,7 @@
       state.openDebtCount = typeof count === 'number' ? count : 0;
       renderWorkerTabs();
     } catch (_err) {
+      console.error("LOAD_LIST_ERR:", _err);
       // Badge bersifat tambahan; jangan memblokir tampilan utama
     }
   }
