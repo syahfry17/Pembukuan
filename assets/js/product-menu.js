@@ -29,6 +29,7 @@
     if (window.supabase && typeof window.supabase.from === 'function') {
       return window.supabase;
     }
+    if (fallbackClient && typeof fallbackClient.from === 'function') return fallbackClient;
     if (!fallbackClient && window.supabase && typeof window.supabase.createClient === 'function') {
       const cfg = window.BK_CONFIG || window.BKConfig || window.APP_CONFIG || {};
       const url = cfg.SUPABASE_URL || cfg.supabaseUrl || window.SUPABASE_URL;
