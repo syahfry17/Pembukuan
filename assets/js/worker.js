@@ -1093,9 +1093,6 @@
     } catch (_err) {
       state.isLoadingMore = false;
       if (token !== state.listToken) return;
-      const errDetail = (_err && _err.message) ? _err.message : String(_err);
-      renderListMessage('Gagal memuat transaksi', 'Error: ' + errDetail, loadListSection);
-      return;
       renderListMessage(
         'Gagal memuat transaksi',
         'Koneksi terputus. Periksa internet lalu coba lagi.',
@@ -3648,7 +3645,7 @@
 
   function observeInfiniteSentinel(el) {
     if (_infiniteObserver) _infiniteObserver.disconnect();
-    if (!('IntersectionObserver' in global)) return;
+    if (!('IntersectionObserver' in window)) return;
     _infiniteObserver = new IntersectionObserver((entries) => {
       if (!entries[0] || !entries[0].isIntersecting) return;
       if (state.isLoadingMore || !state.hasNext) return;
