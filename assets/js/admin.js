@@ -4,6 +4,7 @@
   const H = global.BKHelpers;
   const A = global.BKAuth;
   const PAGE_SIZE = 5;
+  const AUDIT_PAGE_SIZE = 10;
   const HIDE_KEY = 'bk_hide_amounts';
 
   const ADMIN_GAS_URL = ''; // GAS dihapus: kelola akun/sandi via Supabase Dashboard
@@ -151,6 +152,7 @@
     auditActionFilter: 'all',
     auditPage: 0,
     auditHasNext: false,
+    auditLoadingMore: false,
     hideAmounts: H.safeStorageGet(HIDE_KEY) === '1',
     lastDashSummary: null,
     dashSummaryToken: 0,
@@ -1269,6 +1271,7 @@
 
   let _dashObserver = null;
   let _debtObserver = null;
+  let _auditObserver = null;
   function ensureInfiniteScrollStyle() {
     if (document.getElementById('infinite-scroll-style')) return;
     const st = document.createElement('style');
@@ -1307,6 +1310,16 @@
         setTimeout(() => { loadDashList(); }, 400);
       }, { rootMargin: '20px' });
       _dashObserver.observe(el);
+    } else if (type === 'audit') {
+      if (_auditObserver) _auditObserver.disconnect();
+      _auditObserver = new IntersectionObserver((entries) => {
+        if (!entries[0] || !entries[0].isIntersecting) return;
+        if (state.auditLoadingMore || !state.auditHasNext) return;
+        state.auditLoadingMore = true;
+        state.auditPage += 1;
+        setTimeout(() => { loadAuditSection(); }, 400);
+      }, { rootMargin: '20px' });
+      _auditObserver.observe(el);
     } else if (type === 'debt') {
       if (_debtObserver) _debtObserver.disconnect();
       _debtObserver = new IntersectionObserver((entries) => {
@@ -2272,10 +2285,12 @@
 
   async function loadAuditSection() {
     const token = ++state.auditToken;
-    renderEmptyOrError(dom.auditList, dom.auditPager, 'Memuat audit log...', 'Mengambil riwayat aktivitas terbaru.');
+    if (state.auditPage === 0) {
+      renderEmptyOrError(dom.auditList, dom.auditPager, 'Memuat audit log...', 'Mengambil riwayat aktivitas terbaru.');
+    }
 
-    const from = state.auditPage * PAGE_SIZE;
-    const to = from + PAGE_SIZE;
+    const from = state.auditPage * AUDIT_PAGE_SIZE;
+    const to = from + AUDIT_PAGE_SIZE;
 
     let query = state.client
       .from('activity_logs')
@@ -2300,8 +2315,8 @@
         return;
       }
       const rows = Array.isArray(data) ? data : [];
-      state.auditHasNext = rows.length > PAGE_SIZE;
-      const visible = state.auditHasNext ? rows.slice(0, PAGE_SIZE) : rows;
+      state.auditHasNext = rows.length > AUDIT_PAGE_SIZE;
+      const visible = state.auditHasNext ? rows.slice(0, AUDIT_PAGE_SIZE) : rows;
       if (visible.length === 0) {
         renderEmptyOrError(dom.auditList, dom.auditPager, 'Belum ada log aktivitas', 'Tidak ada jejak aktivitas pada filter ini.');
         return;
@@ -2334,10 +2349,29 @@
           )
         );
       });
-      dom.auditList.replaceChildren(wrap);
+      ensureInfiniteScrollStyle();
+      const auditExisting = dom.auditList.querySelector('.list-wrap');
+      const auditAppend = state.auditPage > 0 && Boolean(auditExisting);
+      const oldAuditSent = dom.auditList.querySelector('.infinite-sentinel');
+      if (oldAuditSent) oldAuditSent.remove();
+      if (auditAppend) {
+        const frag = document.createDocumentFragment();
+        while (wrap.firstChild) frag.appendChild(wrap.firstChild);
+        auditExisting.appendChild(frag);
+      } else {
+        dom.auditList.replaceChildren(wrap);
+      }
+      state.auditLoadingMore = false;
+      if (state.auditHasNext) {
+        const sent = H.el('div', { className: 'infinite-sentinel', 'aria-label': 'Memuat log berikutnya' }, [
+          H.el('span', { className: 'infinite-spinner' })
+        ]);
+        dom.auditList.appendChild(sent);
+        observeAdminSentinel('audit', sent);
+      }
 
-      const showPager = state.auditPage > 0 || state.auditHasNext;
-      dom.auditPager.hidden = !showPager;
+      const showPager = false;
+      dom.auditPager.hidden = true;
       if (showPager) {
         dom.auditPagerInfo.textContent = 'Halaman ' + (state.auditPage + 1);
         dom.auditPrevPage.disabled = state.auditPage === 0;
@@ -2345,6 +2379,7 @@
       }
     } catch (_err) {
       if (token !== state.auditToken) return;
+      state.auditLoadingMore = false;
       renderEmptyOrError(dom.auditList, dom.auditPager, 'Gagal memuat audit log', 'Koneksi terputus.', loadAuditSection);
     }
   }
