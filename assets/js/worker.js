@@ -3,7 +3,7 @@
 
   const H = global.BKHelpers;
   const A = global.BKAuth;
-  const PAGE_SIZE = 20;
+  const PAGE_SIZE = 10;
   const HIDE_KEY = 'bk_hide_amounts';
 
   const DEFAULT_MENU_SUGGESTIONS = [
@@ -30,6 +30,7 @@
     search: '',
     page: 0,
     hasNext: false,
+    isLoadingMore: false,
     hideAmounts: H.safeStorageGet(HIDE_KEY) === '1',
     openDebtCount: null,
     summaryToken: 0,
@@ -976,7 +977,13 @@
       const payMetaByTx = await fetchPayMetaByTx(visible);
       if (token !== state.listToken) return;
 
-      const wrap = H.el('div', { className: 'list-wrap' });
+      ensureInfiniteScrollStyle();
+      const isAppend = state.page > 0 && dom.listContainer.querySelector('.list-wrap');
+      const wrap = isAppend ? dom.listContainer.querySelector('.list-wrap') : H.el('div', { className: 'list-wrap' });
+      const oldSentinel = dom.listContainer.querySelector('.infinite-sentinel');
+      if (oldSentinel) oldSentinel.remove();
+      const frag = document.createDocumentFragment();
+
       visible.forEach((tx) => {
         const color = getWorkerColor(tx.created_by);
         const creator = getWorkerName(tx.created_by);
@@ -1064,18 +1071,24 @@
           },
           cardChildren
         );
-        wrap.appendChild(card);
+        frag.appendChild(card);
       });
 
-      dom.listContainer.replaceChildren(wrap);
-
-      const showPager = state.page > 0 || state.hasNext;
-      dom.pager.hidden = !showPager;
-      if (showPager) {
-        dom.pagerInfo.textContent = 'Halaman ' + (state.page + 1);
-        dom.prevPageBtn.disabled = state.page === 0;
-        dom.nextPageBtn.disabled = !state.hasNext;
+      wrap.appendChild(frag);
+      if (!isAppend) {
+        dom.listContainer.replaceChildren(wrap);
       }
+      state.isLoadingMore = false;
+      if (state.hasNext) {
+        const sentinel = H.el('div', { className: 'infinite-sentinel', 'aria-label': 'Memuat data berikutnya' }, [
+          H.el('span', { className: 'infinite-spinner' })
+        ]);
+        dom.listContainer.appendChild(sentinel);
+        observeInfiniteSentinel(sentinel);
+      }
+
+      // Sembunyikan pager lama karena sudah pakai infinite scroll
+      if (dom.pager) dom.pager.hidden = true;
     } catch (_err) {
       if (token !== state.listToken) return;
       renderListMessage(
@@ -3599,3 +3612,44 @@
     bindQuickBankBtn();
   }
 })(window);
+
+
+  let _infiniteObserver = null;
+  function ensureInfiniteScrollStyle() {
+    if (document.getElementById('infinite-scroll-style')) return;
+    const st = document.createElement('style');
+    st.id = 'infinite-scroll-style';
+    st.textContent = `
+      .infinite-sentinel {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px 0 24px;
+      }
+      .infinite-spinner {
+        width: 24px;
+        height: 24px;
+        border: 3px solid rgba(48, 44, 128, 0.16);
+        border-top-color: #302C80;
+        border-radius: 50%;
+        animation: infSpin 0.75s linear infinite;
+      }
+      @keyframes infSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function observeInfiniteSentinel(el) {
+    if (_infiniteObserver) _infiniteObserver.disconnect();
+    if (!('IntersectionObserver' in global)) return;
+    _infiniteObserver = new IntersectionObserver((entries) => {
+      if (!entries[0] || !entries[0].isIntersecting) return;
+      if (state.isLoadingMore || !state.hasNext) return;
+      state.isLoadingMore = true;
+      state.page += 1;
+      loadListSection();
+    }, { rootMargin: '120px' });
+    _infiniteObserver.observe(el);
+  }
