@@ -30,7 +30,7 @@
       return window.supabase;
     }
     if (!fallbackClient && window.supabase && typeof window.supabase.createClient === 'function') {
-      const cfg = window.BKConfig || window.APP_CONFIG || {};
+      const cfg = window.BK_CONFIG || window.BKConfig || window.APP_CONFIG || {};
       const url = cfg.SUPABASE_URL || cfg.supabaseUrl || window.SUPABASE_URL;
       const key = cfg.SUPABASE_ANON_KEY || cfg.supabaseAnonKey || window.SUPABASE_ANON_KEY;
       if (url && key) {
