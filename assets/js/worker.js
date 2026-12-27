@@ -1091,7 +1091,11 @@
       // Sembunyikan pager lama karena sudah pakai infinite scroll
       if (dom.pager) dom.pager.hidden = true;
     } catch (_err) {
+      state.isLoadingMore = false;
       if (token !== state.listToken) return;
+      const errDetail = (_err && _err.message) ? _err.message : String(_err);
+      renderListMessage('Gagal memuat transaksi', 'Error: ' + errDetail, loadListSection);
+      return;
       renderListMessage(
         'Gagal memuat transaksi',
         'Koneksi terputus. Periksa internet lalu coba lagi.',
