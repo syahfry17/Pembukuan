@@ -3,7 +3,7 @@
 
   const H = global.BKHelpers;
   const A = global.BKAuth;
-  const PAGE_SIZE = 10;
+  const PAGE_SIZE = 5;
   const HIDE_KEY = 'bk_hide_amounts';
 
   const DEFAULT_MENU_SUGGESTIONS = [
@@ -3649,7 +3649,9 @@
       if (state.isLoadingMore || !state.hasNext) return;
       state.isLoadingMore = true;
       state.page += 1;
-      loadListSection();
-    }, { rootMargin: '120px' });
+      setTimeout(() => {
+        loadListSection();
+      }, 400);
+    }, { rootMargin: '20px' });
     _infiniteObserver.observe(el);
   }
