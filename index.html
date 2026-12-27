@@ -20,6 +20,39 @@
   <link rel="icon" type="image/png" href="./assets/img/favicon.png?v=14">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/img/icon-192.png?v=14">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/img/apple-touch-icon.png?v=14">
+
+<style id="login-desktop-fix">
+@media (min-width: 768px) {
+  html, body {
+    background: #e2e8f0 !important;
+    min-height: 100vh;
+    margin: 0;
+  }
+  body {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 32px 16px !important;
+    box-sizing: border-box !important;
+  }
+  /* Hilangkan pita putih memanjang penuh dari atas ke bawah pada shell login */
+  .app-shell,
+  .auth-shell,
+  .page-shell,
+  main.shell,
+  main {
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    min-height: auto !important;
+    height: auto !important;
+    width: 100% !important;
+    max-width: 440px !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+}
+</style>
 </head>
 <body>
   <main class="page-center">
