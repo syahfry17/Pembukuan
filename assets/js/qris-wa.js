@@ -83,7 +83,7 @@
     const showTotalNota = txTotal > 0 && (rem > 0 || (base > 0 && base < txTotal));
 
     const lines = [
-      'Laporan Bilal Kopi',
+      'Laporan B & N Coppee',
       'PEMBAYARAN QRIS',
       'Nomor Nota: ' + (safe.transactionNumber || '-')
     ];

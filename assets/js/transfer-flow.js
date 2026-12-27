@@ -93,7 +93,7 @@
     const txTotal = Math.trunc(Number(safe.totalTxAmount) || 0);
     const showTotalNota = txTotal > 0 && (rem > 0 || (base > 0 && base < txTotal));
     const lines = [
-      'Laporan Bilal Kopi',
+      'Laporan B & N Coppee',
       'PEMBAYARAN TRANSFER',
       'Nomor Nota: ' + (safe.transactionNumber || '-')
     ];
@@ -317,7 +317,7 @@
       'aria-label': 'Tunjukkan nomor rekening ' + bankLabel
     }, [
       H.el('div', { className: 'tf-show-card' }, [
-        H.el('div', { className: 'tf-show-kicker', text: 'Rekening Pembayaran Bilal Kopi' }),
+        H.el('div', { className: 'tf-show-kicker', text: 'Rekening Pembayaran B & N Coppee' }),
         H.el('div', { className: 'tf-show-bank', text: bankLabel }),
         H.el('div', { className: 'tf-show-num', text: numFormatted }),
         holder ? H.el('div', { className: 'tf-show-holder-label', text: 'Atas Nama' }) : null,
