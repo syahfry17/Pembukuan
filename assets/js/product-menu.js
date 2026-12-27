@@ -32,7 +32,7 @@
     if (!fallbackClient && window.supabase && typeof window.supabase.createClient === 'function') {
       const cfg = window.BK_CONFIG || window.BKConfig || window.APP_CONFIG || {};
       const url = cfg.SUPABASE_URL || cfg.supabaseUrl || window.SUPABASE_URL;
-      const key = cfg.SUPABASE_ANON_KEY || cfg.supabaseAnonKey || window.SUPABASE_ANON_KEY;
+      const key = cfg.SUPABASE_PUBLISHABLE_KEY || cfg.SUPABASE_ANON_KEY || cfg.supabaseAnonKey || window.SUPABASE_ANON_KEY;
       if (url && key) {
         fallbackClient = window.supabase.createClient(url, key);
         return fallbackClient;
