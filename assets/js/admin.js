@@ -1967,15 +1967,11 @@
   // =========================================================================
   // 4. KELOLA PEKERJA & PROFIL
   // =========================================================================
-  async function handleCreateWorkerGas() {
-    throw new Error('Pembuatan akun pekerja dilakukan melalui Supabase Dashboard.');
-  }
-
-  async function handleResetWorkerPasswordGas() {
+  async function handleResetWorkerPassword() {
     throw new Error('Reset sandi pekerja dilakukan melalui Supabase Dashboard.');
   }
 
-  async function handleSetWorkerStatusGas() {
+  async function handleSetWorkerStatus() {
     throw new Error('Perubahan status pekerja dilakukan melalui Supabase Dashboard.');
   }
 
@@ -2165,7 +2161,7 @@
           }
           if (!isSelf) {
             try {
-              await handleSetWorkerStatusGas(profile.id, activeCheck.checked);
+              await handleSetWorkerStatus(profile.id, activeCheck.checked);
             } catch (_gasErr) {
               // Profil RPC sudah tersimpan; sinkron status Auth via GAS tidak memblokir UI
             }
@@ -2192,7 +2188,7 @@
               }
             } else {
               try {
-                await handleResetWorkerPasswordGas(profile.id, newPwd);
+                await handleResetWorkerPassword(profile.id, newPwd);
               } catch (pwdErrGas) {
                 alertBox.textContent = 'Profil tersimpan, tapi gagal reset sandi pekerja: ' + (pwdErrGas && pwdErrGas.message ? pwdErrGas.message : 'Coba lagi.');
                 alertBox.hidden = false;
