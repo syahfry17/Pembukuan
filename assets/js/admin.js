@@ -3330,7 +3330,7 @@
       const nameErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
       const qtyInput = H.el('input', { type: 'text', inputmode: 'numeric', className: 'input', value: '1' });
       const qtyErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
-      const priceInput = H.el('input', { type: 'text', inputmode: 'numeric', className: 'input', placeholder: '20000' });
+      const priceInput = H.el('input', { type: 'text', inputmode: 'numeric', className: 'input', placeholder: 'Masukkan harga' });
       const priceErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
       const subEl = H.el('div', { className: 'item-sub-preview', text: 'Subtotal: -' });
       const obj = { numEl, nameInput, nameErr, qtyInput, qtyErr, priceInput, priceErr, subEl, removeBtn: null, wrap: null };
