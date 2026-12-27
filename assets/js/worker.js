@@ -1206,7 +1206,7 @@
       type: 'text',
       className: 'input',
       maxlength: '100',
-      placeholder: 'Contoh: Budi',
+      placeholder: 'Nama pembeli',
       autocomplete: 'off',
       autocapitalize: 'words'
     });
@@ -1265,7 +1265,7 @@
         type: 'text',
         className: 'input',
         maxlength: '100',
-        placeholder: 'Nama produk (mis. Kopi Gula Aren)',
+        placeholder: 'Nama produk',
         list: 'menuSuggestions',
         autocapitalize: 'sentences'
       });

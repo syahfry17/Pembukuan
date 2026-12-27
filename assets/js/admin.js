@@ -3300,7 +3300,7 @@
     state.txDraftSig = null;
 
     const alertBox = H.el('div', { className: 'alert is-error', role: 'alert', hidden: true });
-    const buyerInput = H.el('input', { id: 'admNewBuyer', type: 'text', className: 'input', maxlength: '100', placeholder: 'Contoh: Budi' });
+    const buyerInput = H.el('input', { id: 'admNewBuyer', type: 'text', className: 'input', maxlength: '100', placeholder: 'Nama pembeli' });
     const buyerErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
     const notesInput = H.el('input', { id: 'admNewNotes', type: 'text', className: 'input', maxlength: '300', placeholder: 'Opsional' });
     const itemsStack = H.el('div', { className: 'items-stack' });
