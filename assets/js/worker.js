@@ -1171,6 +1171,48 @@
     }
   }
 
+  let _infiniteObserver = null;
+  function ensureInfiniteScrollStyle() {
+    if (document.getElementById('infinite-scroll-style')) return;
+    const st = document.createElement('style');
+    st.id = 'infinite-scroll-style';
+    st.textContent = `
+      .infinite-sentinel {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px 0 24px;
+      }
+      .infinite-spinner {
+        width: 24px;
+        height: 24px;
+        border: 3px solid rgba(48, 44, 128, 0.16);
+        border-top-color: #302C80;
+        border-radius: 50%;
+        animation: infSpin 0.75s linear infinite;
+      }
+      @keyframes infSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function observeInfiniteSentinel(el) {
+    if (_infiniteObserver) _infiniteObserver.disconnect();
+    if (!('IntersectionObserver' in window)) return;
+    _infiniteObserver = new IntersectionObserver((entries) => {
+      if (!entries[0] || !entries[0].isIntersecting) return;
+      if (state.isLoadingMore || !state.hasNext) return;
+      state.isLoadingMore = true;
+      state.page += 1;
+      setTimeout(() => {
+        loadListSection();
+      }, 400);
+    }, { rootMargin: '20px' });
+    _infiniteObserver.observe(el);
+  }
+
   function loadListSection() {
     const token = ++state.listToken;
     if (state.selectedTab !== 'debt' && state.subTab === 'items') {
@@ -3616,44 +3658,3 @@
 })(window);
 
 
-  let _infiniteObserver = null;
-  function ensureInfiniteScrollStyle() {
-    if (document.getElementById('infinite-scroll-style')) return;
-    const st = document.createElement('style');
-    st.id = 'infinite-scroll-style';
-    st.textContent = `
-      .infinite-sentinel {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 18px 0 24px;
-      }
-      .infinite-spinner {
-        width: 24px;
-        height: 24px;
-        border: 3px solid rgba(48, 44, 128, 0.16);
-        border-top-color: #302C80;
-        border-radius: 50%;
-        animation: infSpin 0.75s linear infinite;
-      }
-      @keyframes infSpin {
-        to { transform: rotate(360deg); }
-      }
-    `;
-    document.head.appendChild(st);
-  }
-
-  function observeInfiniteSentinel(el) {
-    if (_infiniteObserver) _infiniteObserver.disconnect();
-    if (!('IntersectionObserver' in window)) return;
-    _infiniteObserver = new IntersectionObserver((entries) => {
-      if (!entries[0] || !entries[0].isIntersecting) return;
-      if (state.isLoadingMore || !state.hasNext) return;
-      state.isLoadingMore = true;
-      state.page += 1;
-      setTimeout(() => {
-        loadListSection();
-      }, 400);
-    }, { rootMargin: '20px' });
-    _infiniteObserver.observe(el);
-  }
