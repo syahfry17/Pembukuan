@@ -1279,7 +1279,7 @@
         type: 'text',
         inputmode: 'numeric',
         className: 'input',
-        placeholder: 'Contoh: 20000'
+        placeholder: 'Masukkan harga'
       });
       const priceErr = H.el('p', { className: 'field-error', role: 'alert', hidden: true });
 
