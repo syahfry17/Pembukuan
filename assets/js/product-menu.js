@@ -410,6 +410,9 @@
       addBtn.textContent = '...';
       try {
         const sb = getClient();
+        if (!sb || typeof sb.from !== 'function') {
+          throw new Error('Koneksi Supabase belum siap. Muat ulang halaman lalu coba lagi.');
+        }
         const { error } = await sb.from('product_menus').insert({ name: val, is_active: true });
         if (error) throw error;
         nameInput.value = '';
