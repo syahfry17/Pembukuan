@@ -903,7 +903,7 @@
   }
 
   async function loadTransactionsList(token) {
-    renderListMessage('Memuat transaksi...', 'Mengambil data dari database.', null);
+    if (state.page === 0) { renderListMessage('Memuat transaksi...', 'Mengambil data dari database.', null); }
 
     const from = state.page * PAGE_SIZE;
     const to = from + PAGE_SIZE; // Ambil PAGE_SIZE + 1 untuk deteksi halaman berikutnya
@@ -979,8 +979,9 @@
       if (token !== state.listToken) return;
 
       ensureInfiniteScrollStyle();
-      const isAppend = state.page > 0 && dom.listContainer.querySelector('.list-wrap');
-      const wrap = isAppend ? dom.listContainer.querySelector('.list-wrap') : H.el('div', { className: 'list-wrap' });
+      const existingWrap = dom.listContainer.querySelector('.list-wrap');
+      const isAppend = state.page > 0 && Boolean(existingWrap);
+      const wrap = isAppend ? existingWrap : H.el('div', { className: 'list-wrap' });
       const oldSentinel = dom.listContainer.querySelector('.infinite-sentinel');
       if (oldSentinel) oldSentinel.remove();
       const frag = document.createDocumentFragment();
@@ -1077,7 +1078,7 @@
 
       wrap.appendChild(frag);
       if (!isAppend) {
-        dom.listContainer.replaceChildren(wrap);
+        if (state.page === 0) { dom.listContainer.replaceChildren(wrap); }
       }
       state.isLoadingMore = false;
       if (state.hasNext) {
