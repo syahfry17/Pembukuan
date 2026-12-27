@@ -3,7 +3,7 @@
 
   const H = global.BKHelpers;
   const A = global.BKAuth;
-  const PAGE_SIZE = 20;
+  const PAGE_SIZE = 5;
   const HIDE_KEY = 'bk_hide_amounts';
 
   const ADMIN_GAS_URL = ''; // GAS dihapus: kelola akun/sandi via Supabase Dashboard
@@ -139,10 +139,12 @@
     dashSearch: '',
     dashPage: 0,
     dashHasNext: false,
+    dashLoadingMore: false,
     debtFilter: 'all', // 'all' | 'unpaid' | 'partial'
     debtSearch: '',
     debtPage: 0,
     debtHasNext: false,
+    debtLoadingMore: false,
     openDebtCount: null,
     reportStart: startOfMonthWib(H.todayWib()),
     reportEnd: H.todayWib(),
@@ -1265,6 +1267,59 @@
     );
   }
 
+  let _dashObserver = null;
+  let _debtObserver = null;
+  function ensureInfiniteScrollStyle() {
+    if (document.getElementById('infinite-scroll-style')) return;
+    const st = document.createElement('style');
+    st.id = 'infinite-scroll-style';
+    st.textContent = `
+      .infinite-sentinel {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px 0 24px;
+      }
+      .infinite-spinner {
+        width: 24px;
+        height: 24px;
+        border: 3px solid rgba(48, 44, 128, 0.16);
+        border-top-color: #302C80;
+        border-radius: 50%;
+        animation: infSpin 0.75s linear infinite;
+      }
+      @keyframes infSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function observeAdminSentinel(type, el) {
+    if (!('IntersectionObserver' in window)) return;
+    if (type === 'dash') {
+      if (_dashObserver) _dashObserver.disconnect();
+      _dashObserver = new IntersectionObserver((entries) => {
+        if (!entries[0] || !entries[0].isIntersecting) return;
+        if (state.dashLoadingMore || !state.dashHasNext) return;
+        state.dashLoadingMore = true;
+        state.dashPage += 1;
+        setTimeout(() => { loadDashList(); }, 400);
+      }, { rootMargin: '20px' });
+      _dashObserver.observe(el);
+    } else if (type === 'debt') {
+      if (_debtObserver) _debtObserver.disconnect();
+      _debtObserver = new IntersectionObserver((entries) => {
+        if (!entries[0] || !entries[0].isIntersecting) return;
+        if (state.debtLoadingMore || !state.debtHasNext) return;
+        state.debtLoadingMore = true;
+        state.debtPage += 1;
+        setTimeout(() => { loadDebtSection(); }, 400);
+      }, { rootMargin: '20px' });
+      _debtObserver.observe(el);
+    }
+  }
+
   async function loadDashList() {
     const token = ++state.dashListToken;
 
@@ -1367,7 +1422,9 @@
     }
 
     // Sub-tab Transaksi
-    renderEmptyOrError(dom.dashList, dom.dashPager, 'Memuat transaksi...', 'Mengambil data terbaru dari database.');
+    if (state.dashPage === 0) {
+      renderEmptyOrError(dom.dashList, dom.dashPager, 'Memuat transaksi...', 'Mengambil data terbaru dari database.');
+    }
     const from = state.dashPage * PAGE_SIZE;
     const to = from + PAGE_SIZE;
     const bounds = H.wibDayBounds(state.selectedDate);
@@ -1423,10 +1480,29 @@
       if (token !== state.dashListToken) return;
       const wrap = H.el('div', { className: 'list-wrap' });
       visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, false, payMetaByTx.get(tx.id))));
-      dom.dashList.replaceChildren(wrap);
+      ensureInfiniteScrollStyle();
+      const dashExisting = dom.dashList.querySelector('.list-wrap');
+      const dashAppend = state.dashPage > 0 && Boolean(dashExisting);
+      const oldDashSent = dom.dashList.querySelector('.infinite-sentinel');
+      if (oldDashSent) oldDashSent.remove();
+      if (dashAppend) {
+        const frag = document.createDocumentFragment();
+        while (wrap.firstChild) frag.appendChild(wrap.firstChild);
+        dashExisting.appendChild(frag);
+      } else {
+        dom.dashList.replaceChildren(wrap);
+      }
+      state.dashLoadingMore = false;
+      if (state.dashHasNext) {
+        const sent = H.el('div', { className: 'infinite-sentinel', 'aria-label': 'Memuat data berikutnya' }, [
+          H.el('span', { className: 'infinite-spinner' })
+        ]);
+        dom.dashList.appendChild(sent);
+        observeAdminSentinel('dash', sent);
+      }
 
       const showPager = state.dashPage > 0 || state.dashHasNext;
-      dom.dashPager.hidden = !showPager;
+      dom.dashPager.hidden = true;
       if (showPager) {
         dom.dashPagerInfo.textContent = 'Halaman ' + (state.dashPage + 1);
         dom.dashPrevPage.disabled = state.dashPage === 0;
@@ -1434,6 +1510,7 @@
       }
     } catch (_err) {
       if (token !== state.dashListToken) return;
+      state.dashLoadingMore = false;
       renderEmptyOrError(dom.dashList, dom.dashPager, 'Gagal memuat transaksi', 'Koneksi terputus.', loadDashList);
     }
   }
@@ -1468,7 +1545,9 @@
   async function loadDebtSection() {
     const token = ++state.debtToken;
     renderSummaryLoading(dom.debtSummaryCard, 'SEMUA TAGIHAN BELUM LUNAS', 'theme-debt');
-    renderEmptyOrError(dom.debtList, dom.debtPager, 'Memuat daftar piutang...', 'Mengambil data lintas shift.');
+    if (state.debtPage === 0) {
+      renderEmptyOrError(dom.debtList, dom.debtPager, 'Memuat daftar piutang...', 'Mengambil data lintas shift.');
+    }
 
     const from = state.debtPage * PAGE_SIZE;
     const to = from + PAGE_SIZE;
@@ -1541,10 +1620,29 @@
       if (token !== state.debtToken) return;
       const wrap = H.el('div', { className: 'list-wrap' });
       visible.forEach((tx) => wrap.appendChild(buildTxCard(tx, true, payMetaByTx.get(tx.id))));
-      dom.debtList.replaceChildren(wrap);
+      ensureInfiniteScrollStyle();
+      const debtExisting = dom.debtList.querySelector('.list-wrap');
+      const debtAppend = state.debtPage > 0 && Boolean(debtExisting);
+      const oldDebtSent = dom.debtList.querySelector('.infinite-sentinel');
+      if (oldDebtSent) oldDebtSent.remove();
+      if (debtAppend) {
+        const frag = document.createDocumentFragment();
+        while (wrap.firstChild) frag.appendChild(wrap.firstChild);
+        debtExisting.appendChild(frag);
+      } else {
+        dom.debtList.replaceChildren(wrap);
+      }
+      state.debtLoadingMore = false;
+      if (state.debtHasNext) {
+        const sent = H.el('div', { className: 'infinite-sentinel', 'aria-label': 'Memuat data berikutnya' }, [
+          H.el('span', { className: 'infinite-spinner' })
+        ]);
+        dom.debtList.appendChild(sent);
+        observeAdminSentinel('debt', sent);
+      }
 
       const showPager = state.debtPage > 0 || state.debtHasNext;
-      dom.debtPager.hidden = !showPager;
+      dom.debtPager.hidden = true;
       if (showPager) {
         dom.debtPagerInfo.textContent = 'Halaman ' + (state.debtPage + 1);
         dom.debtPrevPage.disabled = state.debtPage === 0;
@@ -1553,6 +1651,7 @@
     } catch (_err) {
       if (token !== state.debtToken) return;
       renderSummaryError(dom.debtSummaryCard, 'SEMUA TAGIHAN BELUM LUNAS', 'Koneksi terputus.', 'theme-debt', loadDebtSection);
+      state.debtLoadingMore = false;
       renderEmptyOrError(dom.debtList, dom.debtPager, 'Gagal memuat piutang', 'Periksa koneksi internet.', loadDebtSection);
     }
   }
