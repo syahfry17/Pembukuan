@@ -5,12 +5,39 @@
   let cachedMenus = null;
   let lastFetchedAt = 0;
 
+  let fallbackClient = null;
   function getClient() {
-    if (window.SupabaseClient && typeof window.SupabaseClient.get === 'function') {
-      return window.SupabaseClient.get();
+    if (window.BKAuth) {
+      if (typeof window.BKAuth.getClient === 'function') {
+        const c = window.BKAuth.getClient();
+        if (c && typeof c.from === 'function') return c;
+      }
+      if (window.BKAuth.client && typeof window.BKAuth.client.from === 'function') {
+        return window.BKAuth.client;
+      }
+      if (window.BKAuth.supabase && typeof window.BKAuth.supabase.from === 'function') {
+        return window.BKAuth.supabase;
+      }
     }
-    if (window.supabaseClient) return window.supabaseClient;
-    if (typeof supabase !== 'undefined') return supabase;
+    if (window.SupabaseClient && typeof window.SupabaseClient.get === 'function') {
+      const c = window.SupabaseClient.get();
+      if (c && typeof c.from === 'function') return c;
+    }
+    if (window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+      return window.supabaseClient;
+    }
+    if (window.supabase && typeof window.supabase.from === 'function') {
+      return window.supabase;
+    }
+    if (!fallbackClient && window.supabase && typeof window.supabase.createClient === 'function') {
+      const cfg = window.BKConfig || window.APP_CONFIG || {};
+      const url = cfg.SUPABASE_URL || cfg.supabaseUrl || window.SUPABASE_URL;
+      const key = cfg.SUPABASE_ANON_KEY || cfg.supabaseAnonKey || window.SUPABASE_ANON_KEY;
+      if (url && key) {
+        fallbackClient = window.supabase.createClient(url, key);
+        return fallbackClient;
+      }
+    }
     return null;
   }
 
@@ -169,7 +196,7 @@
       type: 'button',
       className: 'btn-primary',
       textContent: 'Tambah',
-      style: { padding: '0 14px', minHeight: '42px', whiteSpace: 'nowrap' },
+      style: { width: 'auto', flexShrink: '0', padding: '0 16px', minHeight: '42px', whiteSpace: 'nowrap' },
     });
 
     const statusMsg = makeEl('div', {
