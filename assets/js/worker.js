@@ -22,6 +22,7 @@
     profilesById: new Map(),
     activeWorkers: [],
     menuSuggestions: new Set(DEFAULT_MENU_SUGGESTIONS),
+    view: 'home', // 'home' | 'tx' | 'debt'
     selectedTab: 'me', // 'me' | 'debt' | profile.id
     selectedDate: H.todayWib(),
     subTab: 'transactions', // 'transactions' | 'items'
@@ -34,6 +35,8 @@
     hideAmounts: H.safeStorageGet(HIDE_KEY) === '1',
     openDebtCount: null,
     summaryToken: 0,
+    homeCupsToken: 0,
+    lastHomeCups: null,
     listToken: 0,
     detailToken: 0,
     badgeToken: 0,
@@ -163,20 +166,484 @@
     syncBottomNav();
   }
 
+  function formatPillDate(dateStr) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const parts = String(dateStr || '').split('-');
+    if (parts.length !== 3) return String(dateStr || '');
+    const mIdx = Number(parts[1]) - 1;
+    return Number(parts[2]) + ' ' + (months[mIdx] || parts[1]) + ' ' + parts[0];
+  }
+
+  function setSelectedDate(nextDate) {
+    if (!H.isValidDateStr(nextDate)) return;
+    const today = H.todayWib();
+    const clamped = nextDate > today ? today : nextDate;
+    if (clamped === state.selectedDate) {
+      if (dom.dateInput) dom.dateInput.value = state.selectedDate;
+      return;
+    }
+    state.selectedDate = clamped;
+    state.page = 0;
+    syncToolbarVisibility();
+    loadActiveView();
+  }
+
+  function buildCardDatePill(dateStr) {
+    const current = H.isValidDateStr(dateStr) ? dateStr : state.selectedDate;
+    const today = H.todayWib();
+    const picker = H.el('input', {
+      type: 'date',
+      className: 'w-sc-date-native',
+      value: current,
+      max: today,
+      'aria-label': 'Pilih tanggal penjualan'
+    });
+    picker.addEventListener('change', () => {
+      if (!H.isValidDateStr(picker.value)) {
+        picker.value = state.selectedDate;
+        return;
+      }
+      setSelectedDate(picker.value);
+    });
+
+    const prevBtn = H.el('button', {
+      type: 'button',
+      className: 'w-sc-date-arrow',
+      'aria-label': 'Hari sebelumnya',
+      text: '‹',
+      onClick: (e) => {
+        e.stopPropagation();
+        setSelectedDate(H.shiftDateStr(state.selectedDate, -1));
+      }
+    });
+
+    const nextBtn = H.el('button', {
+      type: 'button',
+      className: 'w-sc-date-arrow',
+      'aria-label': 'Hari berikutnya',
+      text: '›',
+      disabled: current >= today,
+      onClick: (e) => {
+        e.stopPropagation();
+        setSelectedDate(H.shiftDateStr(state.selectedDate, 1));
+      }
+    });
+
+    return H.el('div', { className: 'w-sc-date-pill', role: 'group', 'aria-label': 'Ubah tanggal' }, [
+      prevBtn,
+      H.el('div', { className: 'w-sc-date-center' }, [
+        H.el('span', { className: 'w-sc-date-text', text: formatPillDate(current) }),
+        H.el('span', { className: 'w-sc-date-caret', 'aria-hidden': 'true', text: '▾' }),
+        picker
+      ]),
+      nextBtn
+    ]);
+  }
+
+  function renderDepositStatusBanner() {
+    if (!dom.depositStatusBanner) return;
+    if (state.view !== 'home') {
+      dom.depositStatusBanner.hidden = true;
+      dom.depositStatusBanner.replaceChildren();
+      return;
+    }
+    const targetId = state.lastSummaryWorkerId;
+    const info =
+      state.lastUnremitted &&
+      state.lastUnremitted.ok &&
+      targetId &&
+      state.lastUnremitted.byWorker
+        ? state.lastUnremitted.byWorker[targetId]
+        : null;
+
+    if (!info || !info.pending_request_id) {
+      dom.depositStatusBanner.hidden = true;
+      dom.depositStatusBanner.replaceChildren();
+      return;
+    }
+
+    const isMe = targetId === state.me.id;
+    const netText =
+      info.pending_request_net !== null && info.pending_request_net !== undefined
+        ? ' (' + displayMoney(info.pending_request_net) + ')'
+        : '';
+
+    const nodes = [
+      H.el('span', { className: 'w-dep-status-dot', 'aria-hidden': 'true' }),
+      H.el('span', {
+        className: 'w-dep-status-text',
+        text: 'Ajuan setoran' + netText + ' menunggu disetujui CEO.'
+      })
+    ];
+
+    if (isMe && global.BKDeposit && typeof global.BKDeposit.openWorkerPendingModal === 'function') {
+      nodes.push(
+        H.el('button', {
+          type: 'button',
+          className: 'w-dep-status-btn',
+          text: 'Lihat',
+          onClick: () => {
+            global.BKDeposit.openWorkerPendingModal({
+              client: state.client,
+              requestId: info.pending_request_id,
+              onDone: () => {
+                loadSummarySection();
+              },
+              onToast: showToast
+            });
+          }
+        })
+      );
+    }
+
+    dom.depositStatusBanner.replaceChildren(...nodes);
+    dom.depositStatusBanner.hidden = false;
+  }
+
+  function renderHomeCupsState(title, desc, retryFn) {
+    if (!dom.homeCupsCard) return;
+    const children = [
+      H.el('div', { className: 'w-cups-head' }, [
+        H.el('div', { className: 'w-cups-title-wrap' }, [
+          H.el('div', { className: 'w-cups-title', text: 'Gelas & Item Terjual' }),
+          H.el('div', { className: 'w-cups-sub', text: formatPillDate(state.selectedDate) + ' · WIB' })
+        ]),
+        H.el('button', {
+          type: 'button',
+          className: 'w-cups-more-btn',
+          text: 'Lihat semua ›',
+          onClick: () => switchSubTab('items')
+        })
+      ]),
+      H.el('div', { className: 'w-cups-empty' }, [
+        H.el('div', { className: 'w-cups-empty-title', text: title }),
+        desc ? H.el('div', { className: 'w-cups-empty-desc', text: desc }) : null,
+        retryFn
+          ? H.el('button', {
+              type: 'button',
+              className: 'btn-secondary btn-compact',
+              style: { marginTop: '8px' },
+              text: 'Coba lagi',
+              onClick: retryFn
+            })
+          : null
+      ].filter(Boolean))
+    ];
+    dom.homeCupsCard.replaceChildren(...children);
+  }
+
+  function renderHomeCupsCard(rows, workerName, dateStr) {
+    if (!dom.homeCupsCard) return;
+    state.lastHomeCups = { rows, workerName, dateStr };
+
+    const list = Array.isArray(rows) ? rows : [];
+    const dateLabel = dateStr === H.todayWib() ? 'Hari ini' : formatPillDate(dateStr);
+
+    if (list.length === 0) {
+      renderHomeCupsState(
+        'Belum ada item terjual',
+        'Belum ada catatan produk oleh ' + workerName + ' (' + dateLabel + ').',
+        null
+      );
+      return;
+    }
+
+    let totalQty = 0;
+    let totalVal = 0;
+    list.forEach((it) => {
+      totalQty += Number(it.total_qty || 0);
+      totalVal += Number(it.total_subtotal || 0);
+    });
+
+    const sorted = [...list].sort((a, b) => Number(b.total_qty || 0) - Number(a.total_qty || 0));
+    const topRows = sorted.slice(0, 5);
+
+    const rowEls = topRows.map((it) =>
+      H.el('div', { className: 'w-cups-row' }, [
+        H.el('span', { className: 'w-cups-name', text: it.product_name }),
+        H.el('span', { className: 'w-cups-qty', text: Number(it.total_qty || 0) + ' terjual' })
+      ])
+    );
+
+    const nodes = [
+      H.el('div', { className: 'w-cups-head' }, [
+        H.el('div', { className: 'w-cups-title-wrap' }, [
+          H.el('div', { className: 'w-cups-title', text: dateStr === H.todayWib() ? 'Gelas & Item Terjual Hari Ini' : 'Gelas & Item Terjual' }),
+          H.el('div', {
+            className: 'w-cups-sub',
+            text: dateLabel + ' · ' + totalQty + ' item · ' + displayMoney(totalVal)
+          })
+        ]),
+        H.el('button', {
+          type: 'button',
+          className: 'w-cups-more-btn',
+          text: 'Lihat semua ›',
+          onClick: () => switchSubTab('items')
+        })
+      ]),
+      H.el('div', { className: 'w-cups-list' }, rowEls)
+    ];
+
+    if (sorted.length > topRows.length) {
+      nodes.push(
+        H.el('div', {
+          className: 'w-cups-foot',
+          text: 'Menampilkan 5 terlaris dari ' + sorted.length + ' menu.'
+        })
+      );
+    }
+
+    dom.homeCupsCard.replaceChildren(...nodes);
+  }
+
+  async function loadHomeCupsCard() {
+    if (!dom.homeCupsCard || state.view !== 'home') return;
+    const target = getActiveTabProfile();
+    if (!target) return;
+
+    const token = ++state.homeCupsToken;
+    renderHomeCupsState('Memuat rekap terjual...', 'Mengambil jumlah item hari ini.', null);
+
+    try {
+      const { data, error } = await state.client.rpc('get_worker_items_summary', {
+        p_date: state.selectedDate,
+        p_worker_id: target.id
+      });
+      if (token !== state.homeCupsToken || state.view !== 'home') return;
+
+      if (error) {
+        const mapped = H.mapRpcError(error);
+        if (mapped.isAuth) {
+          global.location.replace('../index.html?reason=inactive');
+          return;
+        }
+        const isForbidden = String(mapped.message || '').toLowerCase().includes('ringkasan milik sendiri');
+        renderHomeCupsState(
+          isForbidden ? 'Rekap tidak tersedia' : 'Gagal memuat rekap terjual',
+          mapped.message,
+          isForbidden ? null : loadHomeCupsCard
+        );
+        return;
+      }
+
+      const rows = Array.isArray(data) ? data : [];
+      rows.forEach((it) => {
+        if (it.product_name) state.menuSuggestions.add(it.product_name);
+      });
+      updateDatalist();
+      renderHomeCupsCard(rows, target.full_name, state.selectedDate);
+    } catch (_err) {
+      if (token !== state.homeCupsToken || state.view !== 'home') return;
+      renderHomeCupsState('Gagal memuat rekap terjual', 'Koneksi terputus. Coba muat ulang.', loadHomeCupsCard);
+    }
+  }
+
+  function makeMenuSheetRow(label, subLabel, iconSvgPaths, onClick) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    iconSvgPaths.forEach(([tag, attrs]) => {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      Object.keys(attrs).forEach((k) => n.setAttribute(k, attrs[k]));
+      svg.appendChild(n);
+    });
+
+    return H.el(
+      'button',
+      { type: 'button', className: 'w-menu-item', onClick },
+      [
+        H.el('span', { className: 'w-menu-ico', 'aria-hidden': 'true' }, [svg]),
+        H.el('span', { className: 'w-menu-texts' }, [
+          H.el('span', { className: 'w-menu-label', text: label }),
+          subLabel ? H.el('span', { className: 'w-menu-sub', text: subLabel }) : null
+        ]),
+        H.el('span', { className: 'w-menu-arrow', 'aria-hidden': 'true', text: '›' })
+      ]
+    );
+  }
+
+  function openMenuSheet() {
+    const body = [];
+
+    if (Array.isArray(state.activeWorkers) && state.activeWorkers.length > 0) {
+      const selectWorker = (tabId) => {
+        closeModal(true);
+        state.selectedTab = tabId;
+        state.page = 0;
+        if (state.view === 'debt') {
+          state.view = 'home';
+        }
+        renderWorkerTabs();
+        syncToolbarVisibility();
+        loadActiveView();
+      };
+
+      const makeChip = (id, label, dotColor) => {
+        const active = state.view !== 'debt' && state.selectedTab === id;
+        return H.el(
+          'button',
+          {
+            type: 'button',
+            className: 'w-menu-worker-chip' + (active ? ' is-active' : ''),
+            'aria-pressed': String(active),
+            onClick: () => selectWorker(id)
+          },
+          [
+            dotColor ? H.el('span', { className: 'tab-dot', style: { backgroundColor: dotColor } }) : null,
+            document.createTextNode(label)
+          ]
+        );
+      };
+
+      const chips = [makeChip('me', 'Saya (' + state.me.full_name + ')', A.safeBadgeColor(state.me.badge_color))];
+      state.activeWorkers.forEach((p) => {
+        chips.push(makeChip(p.id, p.full_name, A.safeBadgeColor(p.badge_color)));
+      });
+
+      body.push(H.el('div', { className: 'w-menu-section-title', text: 'Lihat Catatan Shift' }));
+      body.push(H.el('div', { className: 'w-menu-worker-grid', role: 'group', 'aria-label': 'Pilih pekerja' }, chips));
+    }
+
+    body.push(H.el('div', { className: 'w-menu-section-title', text: 'Operasional & Akun' }));
+    body.push(
+      H.el('div', { className: 'w-menu-list' }, [
+        makeMenuSheetRow(
+          'Rekap Terjual Harian',
+          'Rincian jumlah gelas & item per tanggal',
+          [['line', { x1: '6', y1: '20', x2: '6', y2: '12' }], ['line', { x1: '12', y1: '20', x2: '12', y2: '6' }], ['line', { x1: '18', y1: '20', x2: '18', y2: '14' }]],
+          () => {
+            closeModal(true);
+            switchSubTab('items');
+          }
+        ),
+        makeMenuSheetRow(
+          'Riwayat Setoran',
+          'Cek setoran sah & status ajuan ke CEO',
+          [['circle', { cx: '12', cy: '12', r: '9' }], ['polyline', { points: '12 7 12 12 15 15' }]],
+          () => {
+            closeModal(true);
+            if (global.BKDeposit && typeof global.BKDeposit.openHistoryModal === 'function') {
+              global.BKDeposit.openHistoryModal({
+                client: state.client,
+                workerId: state.me.id,
+                titleLabel: state.me.full_name,
+                fmtMoney: displayMoney,
+                isAdmin: false,
+                getProfileName: getWorkerName,
+                onDone: () => {
+                  loadSummarySection();
+                }
+              });
+            } else {
+              showToast('Modul setoran belum termuat.');
+            }
+          }
+        ),
+        makeMenuSheetRow(
+          'Rekening & QRIS',
+          'Tampilkan metode bayar transfer / QRIS',
+          [['rect', { x: '2', y: '5', width: '20', height: '14', rx: '2' }], ['line', { x1: '2', y1: '10', x2: '22', y2: '10' }]],
+          () => {
+            closeModal(true);
+            if (global.BKTransfer && typeof global.BKTransfer.openAccountsViewer === 'function') {
+              global.BKTransfer.openAccountsViewer({
+                client: state.client,
+                onToast: showToast
+              });
+            } else {
+              showToast('Modul rekening belum termuat.');
+            }
+          }
+        ),
+        makeMenuSheetRow(
+          'Info Akun Barista',
+          state.me ? state.me.full_name : 'Profil akun',
+          [['circle', { cx: '12', cy: '8', r: '4' }], ['path', { d: 'M4 21a8 8 0 0 1 16 0' }]],
+          () => {
+            closeModal(true);
+            openAccountModal();
+          }
+        )
+      ])
+    );
+
+    const logoutBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-danger-outline',
+      style: { width: '100%' },
+      text: 'Logout (Keluar Aplikasi)',
+      onClick: async () => {
+        state.modalBusy = true;
+        logoutBtn.disabled = true;
+        logoutBtn.textContent = 'Keluar...';
+        try {
+          await state.client.auth.signOut({ scope: 'local' });
+        } catch (_err) {
+          // Lanjut redirect
+        }
+        state.modalBusy = false;
+        global.location.replace('../index.html?reason=signed_out');
+      }
+    });
+
+    openModal('Menu Barista', body, [logoutBtn]);
+  }
+
   function syncBottomNav() {
-    dom.navMe.classList.toggle('is-active', state.selectedTab === 'me' && state.subTab === 'transactions');
-    dom.navDebt.classList.toggle('is-active', state.selectedTab === 'debt');
-    dom.navItems.classList.toggle('is-active', state.selectedTab !== 'debt' && state.subTab === 'items');
-    dom.navDebtDot.hidden = !(typeof state.openDebtCount === 'number' && state.openDebtCount > 0);
+    if (dom.navMe) dom.navMe.classList.toggle('is-active', state.view === 'home');
+    if (dom.navTx) dom.navTx.classList.toggle('is-active', state.view === 'tx');
+    if (dom.navDebt) dom.navDebt.classList.toggle('is-active', state.view === 'debt');
+    if (dom.navItems) dom.navItems.classList.toggle('is-active', state.view === 'tx' && state.subTab === 'items');
+
+    const count = typeof state.openDebtCount === 'number' ? state.openDebtCount : 0;
+    if (dom.navDebtDot) {
+      if (count > 0) {
+        const label = count > 99 ? '99+' : String(count);
+        dom.navDebtDot.textContent = label;
+        dom.navDebtDot.hidden = false;
+        if (dom.navDebt) dom.navDebt.setAttribute('aria-label', 'Piutang, ' + label + ' nota aktif');
+      } else {
+        dom.navDebtDot.textContent = '0';
+        dom.navDebtDot.hidden = true;
+        if (dom.navDebt) dom.navDebt.setAttribute('aria-label', 'Piutang');
+      }
+    }
+  }
+
+  function switchView(viewName) {
+    if (viewName === 'debt') {
+      state.view = 'debt';
+      state.selectedTab = 'debt';
+      state.subTab = 'transactions';
+    } else if (viewName === 'tx') {
+      if (state.selectedTab === 'debt') state.selectedTab = 'me';
+      state.view = 'tx';
+    } else {
+      if (state.selectedTab === 'debt') state.selectedTab = 'me';
+      state.view = 'home';
+    }
+    state.page = 0;
+    renderWorkerTabs();
+    syncToolbarVisibility();
+    global.scrollTo({ top: 0, behavior: 'auto' });
+    loadActiveView();
   }
 
   function switchTab(tabId) {
-    if (state.selectedTab === tabId) return;
-    state.selectedTab = tabId;
-    state.page = 0;
     if (tabId === 'debt') {
-      state.subTab = 'transactions';
+      switchView('debt');
+      return;
     }
+    state.selectedTab = tabId;
+    if (state.view === 'debt') state.view = 'home';
+    state.page = 0;
     renderWorkerTabs();
     syncToolbarVisibility();
     loadActiveView();
@@ -186,24 +653,37 @@
     if (state.selectedTab === 'debt') {
       state.selectedTab = 'me';
     }
+    state.view = 'tx';
     state.subTab = subTab;
     state.page = 0;
     renderWorkerTabs();
     syncToolbarVisibility();
+    global.scrollTo({ top: 0, behavior: 'auto' });
     loadListSection();
   }
 
   function syncToolbarVisibility() {
-    const isDebt = state.selectedTab === 'debt';
-    dom.dateBar.hidden = isDebt;
-    dom.subtabs.hidden = isDebt;
+    const isHome = state.view === 'home';
+    const isTx = state.view === 'tx';
+    const isDebt = state.view === 'debt';
+
+    dom.summaryCard.hidden = isTx;
+    if (dom.homeCupsCard) dom.homeCupsCard.hidden = !isHome;
+    if (dom.depositStatusBanner && !isHome) {
+      dom.depositStatusBanner.hidden = true;
+    }
+
+    dom.dateBar.hidden = !isTx;
+    dom.subtabs.hidden = !isTx;
+    if (dom.listContainer) dom.listContainer.hidden = isHome;
+    if (isHome && dom.pager) dom.pager.hidden = true;
 
     dom.subtabTx.classList.toggle('is-active', state.subTab === 'transactions');
     dom.subtabTx.setAttribute('aria-selected', String(state.subTab === 'transactions'));
     dom.subtabItems.classList.toggle('is-active', state.subTab === 'items');
     dom.subtabItems.setAttribute('aria-selected', String(state.subTab === 'items'));
 
-    const showTxControls = isDebt || state.subTab === 'transactions';
+    const showTxControls = isDebt || (isTx && state.subTab === 'transactions');
     dom.toolbar.hidden = !showTxControls;
 
     if (showTxControls) {
@@ -218,9 +698,22 @@
           className: 'view-banner-dot',
           style: { backgroundColor: A.safeBadgeColor(otherProfile.badge_color) }
         }),
-        document.createTextNode(
-          'Menampilkan catatan ' + otherProfile.full_name + ' — Bukan catatan saya.'
-        )
+        H.el('span', {
+          className: 'w-banner-text',
+          text: 'Catatan ' + otherProfile.full_name
+        }),
+        H.el('button', {
+          type: 'button',
+          className: 'w-banner-reset-btn',
+          text: 'Saya',
+          onClick: () => {
+            state.selectedTab = 'me';
+            state.page = 0;
+            renderWorkerTabs();
+            syncToolbarVisibility();
+            loadActiveView();
+          }
+        })
       );
     } else {
       dom.viewBanner.hidden = true;
@@ -292,10 +785,12 @@
 
   function renderSummaryLoading(label, themeClass) {
     setSummaryTheme(themeClass);
+    const showDatePill = state.selectedTab !== 'debt';
     dom.summaryCard.replaceChildren(
-      H.el('div', { className: 'sc-top' }, [
-        H.el('span', { className: 'sc-label', text: label })
-      ]),
+      H.el('div', { className: showDatePill ? 'sc-top w-sc-top-has-date' : 'sc-top' }, [
+        H.el('span', { className: 'sc-label', text: label }),
+        showDatePill ? buildCardDatePill(state.selectedDate) : null
+      ].filter(Boolean)),
       H.el('div', { className: 'sc-amount', text: 'Memuat...' }),
       H.el('div', { className: 'sc-sub', text: 'Mengambil angka dari database' })
     );
@@ -317,10 +812,12 @@
         })
       );
     }
+    const showDatePill = state.selectedTab !== 'debt';
     dom.summaryCard.replaceChildren(
-      H.el('div', { className: 'sc-top' }, [
-        H.el('span', { className: 'sc-label', text: label })
-      ]),
+      H.el('div', { className: showDatePill ? 'sc-top w-sc-top-has-date' : 'sc-top' }, [
+        H.el('span', { className: 'sc-label', text: label }),
+        showDatePill ? buildCardDatePill(state.selectedDate) : null
+      ].filter(Boolean)),
       H.el('div', { className: 'sc-error-row' }, rowChildren)
     );
   }
@@ -371,6 +868,9 @@
         } else if (state.lastSummary && state.lastSummary.mode === 'debt') {
           renderDebtSummaryCard(state.lastSummary.count);
         }
+        if (state.view === 'home' && state.lastHomeCups) {
+          renderHomeCupsCard(state.lastHomeCups.rows, state.lastHomeCups.workerName, state.lastHomeCups.dateStr);
+        }
       }
     }, [makeEyeSvg(state.hideAmounts)]);
   }
@@ -401,12 +901,12 @@
     setSummaryTheme(theme);
 
     const children = [
-      H.el('div', { className: 'sc-top' }, [
+      H.el('div', { className: 'sc-top w-sc-top-has-date' }, [
         H.el('span', {
           className: 'sc-label',
-          text: (isMe ? 'PENJUALAN SAYA · ' : 'PENJUALAN ' + String(data.worker_name).toUpperCase() + ' · ') +
-            H.formatDateLabelWib(data.date)
+          text: isMe ? 'PENJUALAN SAYA' : 'PENJUALAN ' + String(data.worker_name).toUpperCase()
         }),
+        buildCardDatePill(data.date),
         makeEyeButton()
       ]),
       H.el('div', { className: 'sc-amount', text: displayMoney(data.sales_total) }),
@@ -459,6 +959,7 @@
 
 
     dom.summaryCard.replaceChildren(...children.filter(Boolean));
+    renderDepositStatusBanner();
   }
 
   async function loadSummarySection() {
@@ -505,6 +1006,8 @@
           global.location.replace('../index.html?reason=inactive');
           return;
         }
+        state.lastUnremitted = null;
+        renderDepositStatusBanner();
         renderSummaryError(label, mapped.message, theme);
         return;
       }
@@ -516,6 +1019,8 @@
       renderWorkerSummaryCard(data);
     } catch (_err) {
       if (token !== state.summaryToken) return;
+      state.lastUnremitted = null;
+      renderDepositStatusBanner();
       renderSummaryError(label, 'Gagal terhubung ke server. Periksa koneksi lalu coba lagi.', theme);
     }
   }
@@ -1215,6 +1720,7 @@
   }
 
   function loadListSection() {
+    if (state.view === 'home') return;
     const token = ++state.listToken;
     if (state.selectedTab !== 'debt' && state.subTab === 'items') {
       loadItemsSummaryList(token);
@@ -1224,8 +1730,17 @@
   }
 
   function loadActiveView() {
-    loadSummarySection();
-    loadListSection();
+    if (state.view === 'home') {
+      loadSummarySection();
+      loadHomeCupsCard();
+      loadOpenDebtBadge();
+    } else if (state.view === 'tx') {
+      loadListSection();
+      loadOpenDebtBadge();
+    } else {
+      loadSummarySection();
+      loadListSection();
+    }
   }
 
   // ===== MODAL HELPERS =====
@@ -3453,53 +3968,28 @@
   }
 
   function bindEvents() {
+    if (dom.userAvatar) {
+      dom.userAvatar.addEventListener('click', openAccountModal);
+    }
     dom.refreshBtn.addEventListener('click', () => {
       loadActiveView();
-      loadOpenDebtBadge();
       showToast('Data disegarkan.');
     });
 
-    dom.prevDateBtn.addEventListener('click', () => {
-      state.selectedDate = H.shiftDateStr(state.selectedDate, -1);
-      state.page = 0;
-      syncToolbarVisibility();
-      loadActiveView();
-    });
-
-    dom.nextDateBtn.addEventListener('click', () => {
-      const next = H.shiftDateStr(state.selectedDate, 1);
-      const today = H.todayWib();
-      if (next > today) return;
-      state.selectedDate = next;
-      state.page = 0;
-      syncToolbarVisibility();
-      loadActiveView();
-    });
-
-    dom.todayBtn.addEventListener('click', () => {
-      const today = H.todayWib();
-      if (state.selectedDate === today) return;
-      state.selectedDate = today;
-      state.page = 0;
-      syncToolbarVisibility();
-      loadActiveView();
-    });
-
+    dom.prevDateBtn.addEventListener('click', () => setSelectedDate(H.shiftDateStr(state.selectedDate, -1)));
+    dom.nextDateBtn.addEventListener('click', () => setSelectedDate(H.shiftDateStr(state.selectedDate, 1)));
+    dom.todayBtn.addEventListener('click', () => setSelectedDate(H.todayWib()));
     dom.dateInput.addEventListener('change', () => {
       const val = dom.dateInput.value;
-      const today = H.todayWib();
       if (!H.isValidDateStr(val)) {
         dom.dateInput.value = state.selectedDate;
         return;
       }
-      state.selectedDate = val > today ? today : val;
-      state.page = 0;
-      syncToolbarVisibility();
-      loadActiveView();
+      setSelectedDate(val);
     });
 
-    dom.quickAddBtn.addEventListener('click', openNewTransactionModal);
-    dom.quickItemsBtn.addEventListener('click', () => switchSubTab('items'));
+    if (dom.quickAddBtn) dom.quickAddBtn.addEventListener('click', openNewTransactionModal);
+    if (dom.quickItemsBtn) dom.quickItemsBtn.addEventListener('click', () => switchSubTab('items'));
 
     dom.subtabTx.addEventListener('click', () => switchSubTab('transactions'));
     dom.subtabItems.addEventListener('click', () => switchSubTab('items'));
@@ -3537,18 +4027,13 @@
       global.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    dom.navMe.addEventListener('click', () => {
-      state.selectedTab = 'me';
-      state.subTab = 'transactions';
-      state.page = 0;
-      renderWorkerTabs();
-      syncToolbarVisibility();
-      loadActiveView();
-    });
-    dom.navDebt.addEventListener('click', () => switchTab('debt'));
-    dom.navFab.addEventListener('click', openNewTransactionModal);
-    dom.navItems.addEventListener('click', () => switchSubTab('items'));
-    dom.navAccount.addEventListener('click', openAccountModal);
+    if (dom.navMe) dom.navMe.addEventListener('click', () => switchView('home'));
+    if (dom.navTx) dom.navTx.addEventListener('click', () => switchView('tx'));
+    if (dom.navDebt) dom.navDebt.addEventListener('click', () => switchView('debt'));
+    if (dom.navFab) dom.navFab.addEventListener('click', openNewTransactionModal);
+    if (dom.navMenu) dom.navMenu.addEventListener('click', openMenuSheet);
+    if (dom.navItems) dom.navItems.addEventListener('click', () => switchSubTab('items'));
+    if (dom.navAccount) dom.navAccount.addEventListener('click', openAccountModal);
 
     dom.modalClose.addEventListener('click', () => closeModal());
     dom.modalBackdrop.addEventListener('click', (e) => {
@@ -3572,6 +4057,8 @@
       dateInput: document.getElementById('dateInput'),
       viewBanner: document.getElementById('viewBanner'),
       summaryCard: document.getElementById('summaryCard'),
+      depositStatusBanner: document.getElementById('depositStatusBanner'),
+      homeCupsCard: document.getElementById('homeCupsCard'),
       quickAddBtn: document.getElementById('quickAddBtn'),
       quickItemsBtn: document.getElementById('quickItemsBtn'),
       subtabs: document.getElementById('subtabs'),
@@ -3587,6 +4074,8 @@
       prevPageBtn: document.getElementById('prevPageBtn'),
       nextPageBtn: document.getElementById('nextPageBtn'),
       navMe: document.getElementById('navMe'),
+      navTx: document.getElementById('navTx'),
+      navMenu: document.getElementById('navMenu'),
       navDebt: document.getElementById('navDebt'),
       navDebtDot: document.getElementById('navDebtDot'),
       navFab: document.getElementById('navFab'),
@@ -3627,7 +4116,6 @@
       }
 
       loadActiveView();
-      loadOpenDebtBadge();
     }
   };
 

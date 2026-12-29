@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/css/style.css?v=pwa2">
-  <link rel="stylesheet" href="../assets/css/worker.css?v=1.5.5">
+  <link rel="stylesheet" href="../assets/css/worker.css?v=1.5.6">
   <link rel="stylesheet" href="../assets/css/deposit-flow.css?v=1.0.1">
   <link rel="stylesheet" href="../assets/css/transfer-flow.css?v=1.0.0">
   <script src="../assets/js/perf-guard.js" defer></script>
@@ -22,9 +22,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="B&amp;N Coppee">
   <link rel="manifest" href="../manifest.webmanifest?v=14">
-  <link rel="icon" type="image/png" href="./assets/img/favicon.png?v=14">
-  <link rel="icon" type="image/png" sizes="192x192" href="./assets/img/icon-192.png?v=14">
-  <link rel="apple-touch-icon" sizes="180x180" href="./assets/img/apple-touch-icon.png?v=14">
+  <link rel="icon" type="image/png" href="../assets/img/favicon.png?v=14">
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png?v=14">
+  <link rel="apple-touch-icon" sizes="180x180" href="../assets/img/apple-touch-icon.png?v=14">
 </head>
 <body class="worker-body">
   <main class="worker-page">
@@ -43,13 +43,14 @@
 
       <div id="appContent" hidden>
 
-        <!-- Header -->
-        <header class="worker-topbar">
-          <div class="user-chip">
-            <div id="userAvatar" class="avatar" aria-hidden="true">BK</div>
-            <div>
-              <div id="userName" class="user-name">Pekerja</div>
-              <div class="user-sub">B & N Coppee · Shift Harian</div>
+        <!-- Header (1 Baris Ramping) -->
+        <header class="worker-topbar worker-topbar-slim">
+          <div class="user-chip w-brand-chip">
+            <button id="userAvatar" class="avatar w-header-avatar" type="button" aria-label="Buka info akun">BK</button>
+            <div class="w-brand-line">
+              <span id="userName" class="w-brand-name">Pekerja</span>
+              <span class="w-brand-sep" aria-hidden="true">·</span>
+              <span class="w-brand-shop">B &amp; N Coppee</span>
             </div>
           </div>
           <div class="topbar-actions">
@@ -64,7 +65,7 @@
         </header>
 
         <!-- Tab Switcher Pekerja -->
-        <nav id="workerTabs" class="worker-tabs" aria-label="Pilih tampilan catatan"></nav>
+        <nav id="workerTabs" class="worker-tabs" aria-label="Pilih tampilan catatan" hidden></nav>
 
         <!-- Pemilih Tanggal (WIB) -->
         <div id="dateBar" class="date-bar">
@@ -77,10 +78,16 @@
         </div>
 
         <!-- Peringatan saat melihat catatan rekan -->
-        <div id="viewBanner" class="view-banner" role="note" hidden></div>
+        <div id="viewBanner" class="view-banner w-view-banner" role="note" hidden></div>
 
         <!-- Kartu Ringkasan Saldo / Penjualan -->
         <section id="summaryCard" class="summary-card" aria-live="polite"></section>
+
+        <!-- Banner Status Ajuan Setoran (muncul otomatis jika ada yang menunggu CEO) -->
+        <div id="depositStatusBanner" class="w-dep-status" role="status" hidden></div>
+
+        <!-- Kartu Ringkas Gelas / Item Terjual Hari Ini (Beranda) -->
+        <section id="homeCupsCard" class="w-cups-card" aria-live="polite"></section>
 
         <!-- Aksi Cepat -->
         <div class="quick-grid" hidden>
@@ -149,22 +156,23 @@
           <button id="nextPageBtn" class="btn-secondary btn-compact" type="button">Berikutnya</button>
         </nav>
 
-        <!-- Bottom Navigation -->
+        <!-- Bottom Navigation Barista (5 Tab Seragam) -->
         <nav class="bottom-nav" aria-label="Navigasi bawah">
           <button id="navMe" class="nav-btn is-active" type="button">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
             </svg>
-            <span class="nav-label">Saya</span>
+            <span class="nav-label">Beranda</span>
           </button>
 
-          <button id="navDebt" class="nav-btn" type="button">
-            <span id="navDebtDot" class="nav-dot" hidden></span>
+          <button id="navTx" class="nav-btn" type="button">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="2" y="6" width="20" height="14" rx="3"/>
-              <path d="M16 13h3"/>
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="8" y1="13" x2="16" y2="13"/>
+              <line x1="8" y1="17" x2="13" y2="17"/>
             </svg>
-            <span class="nav-label">Piutang</span>
+            <span class="nav-label">Transaksi</span>
           </button>
 
           <button id="navFab" class="fab-btn" type="button" aria-label="Tambah transaksi baru">
@@ -174,21 +182,22 @@
             </svg>
           </button>
 
-          <button id="navItems" class="nav-btn" type="button">
+          <button id="navDebt" class="nav-btn" type="button" aria-label="Piutang">
+            <span id="navDebtDot" class="nav-dot nav-debt-count" hidden>0</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="6" y1="20" x2="6" y2="12"/>
-              <line x1="12" y1="20" x2="12" y2="6"/>
-              <line x1="18" y1="20" x2="18" y2="14"/>
+              <rect x="2" y="6" width="20" height="14" rx="3"/>
+              <path d="M16 13h3"/>
             </svg>
-            <span class="nav-label">Rekap</span>
+            <span class="nav-label">Piutang</span>
           </button>
 
-          <button id="navAccount" class="nav-btn" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8" r="4"/>
-              <path d="M4 21a8 8 0 0 1 16 0"/>
+          <button id="navMenu" class="nav-btn" type="button" aria-label="Buka menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="18" x2="20" y2="18"/>
             </svg>
-            <span class="nav-label">Akun</span>
+            <span class="nav-label">Menu</span>
           </button>
         </nav>
 
@@ -225,7 +234,7 @@
   <script src="../assets/js/payment-settings.js?v=1.0.0"></script>
   <script src="../assets/js/transfer-flow.js?v=1.1.1"></script>
   <script src="../assets/js/product-menu.js?v=1.0.6"></script>
-  <script src="../assets/js/worker.js?v=1.5.5"></script>
+  <script src="../assets/js/worker.js?v=1.6.0"></script>
   <script>
     window.BKAuth.initProtectedPage({
       requiredRole: 'worker',
