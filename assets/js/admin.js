@@ -2980,8 +2980,17 @@
       );
     };
 
+    const txInfo = (rawNew.transaction && typeof rawNew.transaction === 'object')
+      ? rawNew.transaction
+      : (rawOld && typeof rawOld === 'object' ? rawOld : null);
     const pay = (rawNew.payment && typeof rawNew.payment === 'object') ? rawNew.payment : null;
     if (pay) {
+      if (txInfo && txInfo.buyer_name) {
+        pushRow('Nama Pembeli', String(txInfo.buyer_name));
+      }
+      if (txInfo && txInfo.transaction_number) {
+        pushRow('Nomor Nota', String(txInfo.transaction_number));
+      }
       if (pay.payment_method) {
         pushRow('Metode Pembayaran', formatAuditVal('payment_method', pay.payment_method));
       }
