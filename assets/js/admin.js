@@ -243,6 +243,19 @@
     renderDashTabs();
   }
 
+  function updateDebtNavBadge(count) {
+    const n = Math.max(0, Number(count || 0));
+    state.openDebtCount = n;
+    if (!dom.navDebtDot) return;
+    if (n > 0) {
+      dom.navDebtDot.textContent = n > 99 ? '99+' : String(n);
+      dom.navDebtDot.hidden = false;
+    } else {
+      dom.navDebtDot.textContent = '';
+      dom.navDebtDot.hidden = true;
+    }
+  }
+
   async function loadOpenDebtBadge() {
     const token = ++state.badgeToken;
     try {
@@ -251,8 +264,7 @@
         .select('id', { count: 'exact', head: true })
         .in('payment_status', ['unpaid', 'partial']);
       if (token !== state.badgeToken || error) return;
-      state.openDebtCount = typeof count === 'number' ? count : 0;
-      dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+      updateDebtNavBadge(typeof count === 'number' ? count : 0);
     } catch (_err) {
       // Badge opsional
     }
@@ -1531,8 +1543,7 @@
           );
           return;
         }
-        state.openDebtCount = Number(data.unpaid_count_all_time || 0);
-        dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+        updateDebtNavBadge(data.unpaid_count_all_time);
         state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, 'all');
         state.lastUnremitted = await fetchUnremittedCash(state.client);
         if (token !== state.dashSummaryToken) return;
@@ -2089,8 +2100,7 @@
         renderSummaryError(dom.debtSummaryCard, 'SEMUA TAGIHAN BELUM LUNAS', 'Gagal memuat total piutang.', 'theme-debt', loadDebtSection);
       } else {
         const s = sumRes.data || {};
-        state.openDebtCount = Number(s.unpaid_count_all_time || 0);
-        dom.navDebtDot.hidden = !(state.openDebtCount > 0);
+        updateDebtNavBadge(s.unpaid_count_all_time);
         dom.debtSummaryCard.className = 'summary-card theme-debt';
         dom.debtSummaryCard.replaceChildren(
           H.el('div', { className: 'sc-top' }, [

@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/css/style.css?v=pwa2">
   <link rel="stylesheet" href="../assets/css/worker.css?v=1.5.5">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=1.0.3">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=1.0.4">
   <link rel="stylesheet" href="../assets/css/deposit-flow.css?v=1.0.1">
   <link rel="stylesheet" href="../assets/css/transfer-flow.css?v=1.0.0">
   <link rel="stylesheet" href="../assets/css/admin-purge.css?v=1.0.1">
@@ -228,7 +228,7 @@
           </button>
 
           <button id="navDebt" class="nav-btn" type="button">
-            <span id="navDebtDot" class="nav-dot" hidden></span>
+            <span id="navDebtDot" class="nav-dot nav-count-badge" hidden aria-label="Jumlah nota piutang aktif">0</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2" y="6" width="20" height="14" rx="3"/>
               <path d="M16 13h3"/>
@@ -277,7 +277,7 @@
   <script src="../assets/js/transfer-flow.js?v=1.1.1"></script>
   <script src="../assets/js/admin-purge.js?v=1.0.1"></script>
   <script src="../assets/js/product-menu.js?v=1.0.6"></script>
-  <script src="../assets/js/admin.js?v=1.7.3"></script>
+  <script src="../assets/js/admin.js?v=1.7.4"></script>
   <script>
     window.BKAuth.initProtectedPage({
       requiredRole: 'super_admin',
