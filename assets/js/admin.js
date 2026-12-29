@@ -1397,7 +1397,7 @@
   async function loadDashTopMenu(dateStr) {
     if (!dom.dashTopMenuCard) return;
     const myToken = ++topMenuToken;
-    const targetDate = String(dateStr || state.dashDate || H.todayWIB());
+    const targetDate = String(dateStr || state.selectedDate || H.todayWib());
 
     dom.dashTopMenuCard.replaceChildren(
       H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
@@ -1405,7 +1405,10 @@
     );
 
     try {
-      const { startIso, endIso } = H.dayBoundsWIB(targetDate);
+      const startDt = new Date(targetDate + 'T00:00:00+07:00');
+      const endDt = new Date(startDt.getTime() + 86400000);
+      const startIso = startDt.toISOString();
+      const endIso = endDt.toISOString();
       const { data: txs, error: txErr } = await state.client
         .from('transactions')
         .select('id')
@@ -1481,7 +1484,7 @@
               ]),
               H.el('div', { className: 'top-menu-right' }, [
                 H.el('div', { className: 'top-menu-qty', text: m.qty + ' cup' }),
-                H.el('div', { className: 'top-menu-sum', text: H.formatRp(m.total) })
+                H.el('div', { className: 'top-menu-sum', text: H.formatRupiah(m.total) })
               ])
             ])
           );
@@ -1505,7 +1508,7 @@
 
     if (isAll) {
       renderSummaryLoading(dom.dashSummaryCard, 'OMZET HARIAN', '');
-      loadDashTopMenu(state.dashDate);
+      loadDashTopMenu(state.selectedDate);
       dom.dashChartCard.replaceChildren(
         H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
         H.el('p', { className: 'chart-sub', text: 'Memuat grafik...' })
