@@ -163,6 +163,8 @@
     auditToken: 0,
     detailToken: 0,
     badgeToken: 0,
+    auditBellToken: 0,
+    unreadAuditCount: 0,
     dashSearchTimer: null,
     debtSearchTimer: null,
     toastTimer: null,
@@ -256,19 +258,352 @@
     }
   }
 
+  const AUDIT_SEEN_KEY = 'bncoppee_admin_audit_seen_v1';
+
+  function safeAuditSeenGet() {
+    try {
+      if (H && typeof H.safeStorageGet === 'function') return H.safeStorageGet(AUDIT_SEEN_KEY) || '';
+      return global.localStorage ? global.localStorage.getItem(AUDIT_SEEN_KEY) || '' : '';
+    } catch (_e) {
+      return '';
+    }
+  }
+
+  function safeAuditSeenSet(isoStr) {
+    if (!isoStr) return;
+    try {
+      if (H && typeof H.safeStorageSet === 'function') {
+        H.safeStorageSet(AUDIT_SEEN_KEY, isoStr);
+      } else if (global.localStorage) {
+        global.localStorage.setItem(AUDIT_SEEN_KEY, isoStr);
+      }
+    } catch (_e) {
+      // Abaikan jika penyimpanan HP diblokir
+    }
+  }
+
+  function renderAuditBellBadge(count) {
+    if (!dom.auditBellBadge) return;
+    const n = Math.max(0, Number(count) || 0);
+    state.unreadAuditCount = n;
+    if (n <= 0) {
+      dom.auditBellBadge.hidden = true;
+      dom.auditBellBadge.textContent = '0';
+      if (dom.auditBellBtn) dom.auditBellBtn.setAttribute('aria-label', 'Audit aktivitas');
+      return;
+    }
+    const label = n > 99 ? '99+' : String(n);
+    dom.auditBellBadge.textContent = label;
+    dom.auditBellBadge.hidden = false;
+    if (dom.auditBellBtn) dom.auditBellBtn.setAttribute('aria-label', 'Audit aktivitas, ' + label + ' log baru');
+  }
+
+  async function loadAuditBellBadge() {
+    if (!dom.auditBellBadge || !state.client) return;
+    const token = ++state.auditBellToken;
+    try {
+      let seenAt = safeAuditSeenGet();
+      if (!seenAt) {
+        const { data: latestRow, error: initErr } = await state.client
+          .from('activity_logs')
+          .select('created_at')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (token !== state.auditBellToken || initErr) return;
+        const initIso = latestRow && latestRow.created_at ? latestRow.created_at : new Date().toISOString();
+        safeAuditSeenSet(initIso);
+        renderAuditBellBadge(0);
+        return;
+      }
+
+      const { count, error } = await state.client
+        .from('activity_logs')
+        .select('id', { count: 'exact', head: true })
+        .gt('created_at', seenAt);
+      if (token !== state.auditBellToken || error) return;
+      renderAuditBellBadge(typeof count === 'number' ? count : 0);
+    } catch (_err) {
+      // Badge opsional
+    }
+  }
+
+  function markAuditSeen(isoStr) {
+    state.auditBellToken += 1;
+    safeAuditSeenSet(isoStr || new Date().toISOString());
+    renderAuditBellBadge(0);
+  }
+
+  function formatPillDate(dateStr) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const parts = String(dateStr || '').split('-');
+    if (parts.length !== 3) return String(dateStr || '');
+    const mIdx = Number(parts[1]) - 1;
+    return Number(parts[2]) + ' ' + (months[mIdx] || parts[1]) + ' ' + parts[0];
+  }
+
+  function setSelectedDate(nextDate) {
+    if (!H.isValidDateStr(nextDate)) return;
+    const today = H.todayWib();
+    const clamped = nextDate > today ? today : nextDate;
+    if (clamped === state.selectedDate) {
+      if (dom.dashDateInput) dom.dashDateInput.value = state.selectedDate;
+      return;
+    }
+    state.selectedDate = clamped;
+    state.dashPage = 0;
+    syncDashControls();
+    if (state.section === 'dash') {
+      loadDashSummary();
+    } else if (state.section === 'tx') {
+      loadDashList();
+    }
+  }
+
+  function buildCardDatePill(dateStr) {
+    const current = H.isValidDateStr(dateStr) ? dateStr : state.selectedDate;
+    const today = H.todayWib();
+    const picker = H.el('input', {
+      type: 'date',
+      className: 'sc-date-native',
+      value: current,
+      max: today,
+      'aria-label': 'Pilih tanggal omzet harian'
+    });
+    picker.addEventListener('change', () => {
+      if (!H.isValidDateStr(picker.value)) {
+        picker.value = state.selectedDate;
+        return;
+      }
+      setSelectedDate(picker.value);
+    });
+
+    const prevBtn = H.el('button', {
+      type: 'button',
+      className: 'sc-date-arrow',
+      'aria-label': 'Hari sebelumnya',
+      text: '‹',
+      onClick: (e) => {
+        e.stopPropagation();
+        setSelectedDate(H.shiftDateStr(state.selectedDate, -1));
+      }
+    });
+
+    const nextBtn = H.el('button', {
+      type: 'button',
+      className: 'sc-date-arrow',
+      'aria-label': 'Hari berikutnya',
+      text: '›',
+      disabled: current >= today,
+      onClick: (e) => {
+        e.stopPropagation();
+        setSelectedDate(H.shiftDateStr(state.selectedDate, 1));
+      }
+    });
+
+    return H.el('div', { className: 'sc-date-pill', role: 'group', 'aria-label': 'Ubah tanggal' }, [
+      prevBtn,
+      H.el('div', { className: 'sc-date-center' }, [
+        H.el('span', { className: 'sc-date-text', text: formatPillDate(current) }),
+        H.el('span', { className: 'sc-date-caret', 'aria-hidden': 'true', text: '▾' }),
+        picker
+      ]),
+      nextBtn
+    ]);
+  }
+
+  function makeMenuSheetRow(label, subLabel, iconSvgPaths, onClick, isDanger) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    iconSvgPaths.forEach(([tag, attrs]) => {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      Object.keys(attrs).forEach((k) => n.setAttribute(k, attrs[k]));
+      svg.appendChild(n);
+    });
+
+    return H.el(
+      'button',
+      {
+        type: 'button',
+        className: 'menu-sheet-item' + (isDanger ? ' is-danger' : ''),
+        onClick
+      },
+      [
+        H.el('span', { className: 'menu-sheet-ico', 'aria-hidden': 'true' }, [svg]),
+        H.el('span', { className: 'menu-sheet-texts' }, [
+          H.el('span', { className: 'menu-sheet-label', text: label }),
+          subLabel ? H.el('span', { className: 'menu-sheet-sub', text: subLabel }) : null
+        ]),
+        H.el('span', { className: 'menu-sheet-arrow', 'aria-hidden': 'true', text: '›' })
+      ]
+    );
+  }
+
+  function openMenuSheet() {
+    const selectWorker = (workerId) => {
+      if (state.dashWorkerTab !== workerId) {
+        state.dashWorkerTab = workerId;
+        state.dashPage = 0;
+        if (workerId === 'all' && state.dashSubTab === 'items') {
+          state.dashSubTab = 'transactions';
+        }
+      }
+      closeModal(true);
+      syncDashControls();
+      if (state.section === 'dash') {
+        loadDashSummary();
+      } else if (state.section === 'tx') {
+        loadDashList();
+      } else {
+        switchSection('dash');
+      }
+    };
+
+    const workerChips = [];
+    const buildChip = (id, label, dotColor) => {
+      const active = state.dashWorkerTab === id;
+      return H.el(
+        'button',
+        {
+          type: 'button',
+          className: 'menu-worker-chip' + (active ? ' is-active' : ''),
+          'aria-pressed': String(active),
+          onClick: () => selectWorker(id)
+        },
+        [
+          dotColor ? H.el('span', { className: 'tab-dot', style: { backgroundColor: dotColor } }) : null,
+          document.createTextNode(label)
+        ]
+      );
+    };
+    workerChips.push(buildChip('all', 'Semua', null));
+    state.profiles
+      .filter((p) => p.is_active === true)
+      .forEach((p) => {
+        const lbl = p.id === state.me.id ? p.full_name + ' (Saya)' : p.full_name;
+        workerChips.push(buildChip(p.id, lbl, A.safeBadgeColor(p.badge_color)));
+      });
+
+    const logoutBtn = H.el('button', {
+      type: 'button',
+      className: 'btn-danger-outline',
+      style: { width: '100%' },
+      text: 'Logout (Keluar Aplikasi)',
+      onClick: async () => {
+        state.modalBusy = true;
+        logoutBtn.disabled = true;
+        logoutBtn.textContent = 'Keluar...';
+        try {
+          await state.client.auth.signOut({ scope: 'local' });
+        } catch (_err) {
+          // Lanjut redirect
+        }
+        state.modalBusy = false;
+        global.location.replace('../index.html?reason=signed_out');
+      }
+    });
+
+    const auditSub = state.unreadAuditCount > 0
+      ? (state.unreadAuditCount > 99 ? '99+' : state.unreadAuditCount) + ' aktivitas baru'
+      : 'Riwayat koreksi, batal & setoran';
+
+    const body = [
+      H.el('div', { className: 'menu-sheet-section-title', text: 'Filter Shift / Pekerja' }),
+      H.el('div', { className: 'menu-worker-grid', role: 'group', 'aria-label': 'Filter pekerja' }, workerChips),
+      H.el('div', { className: 'menu-sheet-section-title', text: 'Operasional & Pengaturan' }),
+      H.el('div', { className: 'menu-sheet-list' }, [
+        makeMenuSheetRow(
+          'Laporan & Backup',
+          'Rekap rentang tanggal, CSV & JSON',
+          [['line', { x1: '6', y1: '20', x2: '6', y2: '12' }], ['line', { x1: '12', y1: '20', x2: '12', y2: '6' }], ['line', { x1: '18', y1: '20', x2: '18', y2: '14' }]],
+          () => { closeModal(true); switchSection('report'); }
+        ),
+        makeMenuSheetRow(
+          'Kelola Pekerja',
+          'Atur nama, warna & status aktif',
+          [['path', { d: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2' }], ['circle', { cx: '9', cy: '7', r: '4' }]],
+          () => { closeModal(true); switchSection('workers'); }
+        ),
+        makeMenuSheetRow(
+          'Kelola Menu & Harga',
+          'Tambah, ubah & atur daftar produk',
+          [['line', { x1: '8', y1: '6', x2: '21', y2: '6' }], ['line', { x1: '8', y1: '12', x2: '21', y2: '12' }], ['line', { x1: '8', y1: '18', x2: '21', y2: '18' }], ['line', { x1: '3', y1: '6', x2: '3.01', y2: '6' }], ['line', { x1: '3', y1: '12', x2: '3.01', y2: '12' }], ['line', { x1: '3', y1: '18', x2: '3.01', y2: '18' }]],
+          () => {
+            closeModal(true);
+            if (global.ProductMenu && typeof global.ProductMenu.openManagerModal === 'function') {
+              global.ProductMenu.openManagerModal();
+            } else {
+              showToast('Modul menu belum termuat.');
+            }
+          }
+        ),
+        makeMenuSheetRow(
+          'Rekening Bank',
+          'Atur bank & QRIS pembayaran',
+          [['rect', { x: '2', y: '5', width: '20', height: '14', rx: '2' }], ['line', { x1: '2', y1: '10', x2: '22', y2: '10' }]],
+          () => {
+            closeModal(true);
+            if (global.BKTransfer && typeof global.BKTransfer.openManageAccountsModal === 'function') {
+              global.BKTransfer.openManageAccountsModal({
+                client: state.client,
+                isSuperAdmin: Boolean(state.me && state.me.role === 'super_admin'),
+                onToast: showToast
+              });
+            } else {
+              showToast('Modul rekening belum termuat.');
+            }
+          }
+        ),
+        makeMenuSheetRow(
+          'Audit Aktivitas',
+          auditSub,
+          [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }], ['polyline', { points: '9 12 11 14 15 10' }]],
+          () => {
+            closeModal(true);
+            state.auditActionFilter = 'all';
+            state.auditPage = 0;
+            switchSection('audit');
+          }
+        ),
+        makeMenuSheetRow(
+          'Edit Profil / Ganti Password',
+          state.me ? state.me.full_name : 'Pengaturan akun',
+          [['circle', { cx: '12', cy: '8', r: '4' }], ['path', { d: 'M4 20a8 8 0 0 1 16 0' }]],
+          () => {
+            closeModal(true);
+            openManageProfileModal(state.me);
+          }
+        )
+      ])
+    ];
+
+    openModal('Menu CEO', body, [logoutBtn]);
+  }
+
   function switchSection(sec) {
     state.section = sec;
     dom.secDash.hidden = sec !== 'dash';
+    if (dom.secTx) dom.secTx.hidden = sec !== 'tx';
     dom.secDebt.hidden = sec !== 'debt';
     dom.secReport.hidden = sec !== 'report';
     dom.secWorkers.hidden = sec !== 'workers';
     dom.secAudit.hidden = sec !== 'audit';
 
-    dom.navDash.classList.toggle('is-active', sec === 'dash');
-    dom.navDebt.classList.toggle('is-active', sec === 'debt');
-    dom.navReport.classList.toggle('is-active', sec === 'report');
-    dom.navWorkers.classList.toggle('is-active', sec === 'workers');
-    dom.navAudit.classList.toggle('is-active', sec === 'audit');
+    if (dom.navDash) dom.navDash.classList.toggle('is-active', sec === 'dash');
+    if (dom.navTx) dom.navTx.classList.toggle('is-active', sec === 'tx');
+    if (dom.navDebt) dom.navDebt.classList.toggle('is-active', sec === 'debt');
+    if (dom.navMenu) dom.navMenu.classList.toggle('is-active', sec === 'report' || sec === 'workers' || sec === 'audit');
+    if (dom.navReport) dom.navReport.classList.toggle('is-active', sec === 'report');
+    if (dom.navWorkers) dom.navWorkers.classList.toggle('is-active', sec === 'workers');
+    if (dom.navAudit) dom.navAudit.classList.toggle('is-active', sec === 'audit');
 
     global.scrollTo({ top: 0, behavior: 'auto' });
     refreshCurrentSection();
@@ -276,9 +611,14 @@
 
   function refreshCurrentSection() {
     loadOpenDebtBadge();
+    if (state.section !== 'audit') {
+      loadAuditBellBadge();
+    }
     if (state.section === 'dash') {
       syncDashControls();
       loadDashSummary();
+    } else if (state.section === 'tx') {
+      syncDashControls();
       loadDashList();
     } else if (state.section === 'debt') {
       renderDebtChips();
@@ -290,6 +630,7 @@
     } else if (state.section === 'workers') {
       loadWorkersSection();
     } else if (state.section === 'audit') {
+      renderAuditBellBadge(0);
       renderAuditChips();
       loadAuditSection();
     }
@@ -299,6 +640,7 @@
   // 1. DASHBOARD & TRANSAKSI HARIAN
   // =========================================================================
   function renderDashTabs() {
+    if (!dom.dashTabs) return;
     dom.dashTabs.replaceChildren();
     const makeTab = (id, label, dotColor) => {
       const btn = H.el('button', {
@@ -335,39 +677,71 @@
   }
 
   function syncDashControls() {
-    dom.dashDateInput.value = state.selectedDate;
-    dom.dashDateInput.max = H.todayWib();
-    dom.dashNextDate.disabled = state.selectedDate >= H.todayWib();
-
-    const isAll = state.dashWorkerTab === 'all';
-    dom.dashSubtabTx.classList.toggle('is-active', state.dashSubTab === 'transactions');
-    dom.dashSubtabTx.setAttribute('aria-selected', String(state.dashSubTab === 'transactions'));
-    dom.dashSubtabItems.classList.toggle('is-active', state.dashSubTab === 'items');
-    dom.dashSubtabItems.setAttribute('aria-selected', String(state.dashSubTab === 'items'));
-
-    const showToolbar = state.dashSubTab === 'transactions';
-    dom.dashToolbar.hidden = !showToolbar;
-    if (showToolbar) renderDashChips();
-
-    if (!isAll) {
-      const p = state.profilesById.get(state.dashWorkerTab);
-      if (p) {
-        dom.dashBanner.hidden = false;
-        dom.dashBanner.replaceChildren(
-          H.el('span', {
-            className: 'view-banner-dot',
-            style: { backgroundColor: A.safeBadgeColor(p.badge_color) }
-          }),
-          document.createTextNode('Menampilkan catatan milik ' + p.full_name + '.')
-        );
-      } else {
-        dom.dashBanner.hidden = true;
-      }
-    } else {
-      dom.dashBanner.hidden = true;
+    if (dom.dashDateInput) {
+      dom.dashDateInput.value = state.selectedDate;
+      dom.dashDateInput.max = H.todayWib();
+    }
+    if (dom.dashNextDate) {
+      dom.dashNextDate.disabled = state.selectedDate >= H.todayWib();
     }
 
-    dom.dashChartCard.hidden = !isAll;
+    const isAll = state.dashWorkerTab === 'all';
+    if (dom.dashSubtabTx) {
+      dom.dashSubtabTx.classList.toggle('is-active', state.dashSubTab === 'transactions');
+      dom.dashSubtabTx.setAttribute('aria-selected', String(state.dashSubTab === 'transactions'));
+    }
+    if (dom.dashSubtabItems) {
+      dom.dashSubtabItems.classList.toggle('is-active', state.dashSubTab === 'items');
+      dom.dashSubtabItems.setAttribute('aria-selected', String(state.dashSubTab === 'items'));
+    }
+
+    const showToolbar = state.dashSubTab === 'transactions';
+    if (dom.dashToolbar) {
+      dom.dashToolbar.hidden = !showToolbar;
+      if (showToolbar) renderDashChips();
+    }
+
+    const fillBanner = (bannerEl) => {
+      if (!bannerEl) return;
+      if (!isAll) {
+        const p = state.profilesById.get(state.dashWorkerTab);
+        if (p) {
+          bannerEl.hidden = false;
+          bannerEl.replaceChildren(
+            H.el('span', {
+              className: 'view-banner-dot',
+              style: { backgroundColor: A.safeBadgeColor(p.badge_color) }
+            }),
+            H.el('span', {
+              className: 'banner-text',
+              text: 'Filter: ' + p.full_name
+            }),
+            H.el('button', {
+              type: 'button',
+              className: 'banner-reset-btn',
+              text: 'Semua',
+              onClick: () => {
+                state.dashWorkerTab = 'all';
+                state.dashPage = 0;
+                if (state.dashSubTab === 'items') state.dashSubTab = 'transactions';
+                syncDashControls();
+                if (state.section === 'dash') loadDashSummary();
+                else if (state.section === 'tx') loadDashList();
+              }
+            })
+          );
+          return;
+        }
+      }
+      bannerEl.hidden = true;
+    };
+
+    fillBanner(dom.dashBanner);
+    fillBanner(dom.txBanner);
+
+    if (dom.dashChartCard) {
+      dom.dashChartCard.hidden = !isAll;
+    }
   }
 
   function renderDashChips() {
@@ -452,11 +826,9 @@
         : '';
 
     const nodes = [
-      H.el('div', { className: 'sc-top' }, [
-        H.el('span', {
-          className: 'sc-label',
-          text: 'OMZET HARIAN · ' + H.formatDateLabelWib(data.date)
-        }),
+      H.el('div', { className: 'sc-top sc-top-has-date' }, [
+        H.el('span', { className: 'sc-label', text: 'OMZET HARIAN' }),
+        buildCardDatePill(data.date),
         makeEyeButton(() => renderAdminSummaryCard(data))
       ]),
       H.el('div', { className: 'sc-amount', text: displayMoney(data.sales_today) }),
@@ -505,11 +877,9 @@
     dom.dashSummaryCard.className = 'summary-card' + (theme ? ' ' + theme : '');
 
     const nodes = [
-      H.el('div', { className: 'sc-top' }, [
-        H.el('span', {
-          className: 'sc-label',
-          text: String(data.worker_name).toUpperCase() + ' · ' + H.formatDateLabelWib(data.date)
-        }),
+      H.el('div', { className: 'sc-top sc-top-has-date' }, [
+        H.el('span', { className: 'sc-label', text: String(data.worker_name).toUpperCase() }),
+        buildCardDatePill(data.date),
         makeEyeButton(() => renderWorkerTabSummaryCard(data))
       ]),
       H.el('div', { className: 'sc-amount', text: displayMoney(data.sales_total) }),
@@ -913,8 +1283,12 @@
 
   function renderSummaryLoading(cardEl, label, themeClass) {
     cardEl.className = 'summary-card' + (themeClass ? ' ' + themeClass : '');
+    const isDashCard = cardEl === dom.dashSummaryCard;
     cardEl.replaceChildren(
-      H.el('div', { className: 'sc-top' }, [H.el('span', { className: 'sc-label', text: label })]),
+      H.el('div', { className: isDashCard ? 'sc-top sc-top-has-date' : 'sc-top' }, [
+        H.el('span', { className: 'sc-label', text: label }),
+        isDashCard ? buildCardDatePill(state.selectedDate) : null
+      ].filter(Boolean)),
       H.el('div', { className: 'sc-amount', text: 'Memuat...' }),
       H.el('div', { className: 'sc-sub', text: 'Mengambil angka dari server Supabase' })
     );
@@ -922,8 +1296,12 @@
 
   function renderSummaryError(cardEl, label, message, themeClass, retryFn) {
     cardEl.className = 'summary-card' + (themeClass ? ' ' + themeClass : '');
+    const isDashCard = cardEl === dom.dashSummaryCard;
     cardEl.replaceChildren(
-      H.el('div', { className: 'sc-top' }, [H.el('span', { className: 'sc-label', text: label })]),
+      H.el('div', { className: isDashCard ? 'sc-top sc-top-has-date' : 'sc-top' }, [
+        H.el('span', { className: 'sc-label', text: label }),
+        isDashCard ? buildCardDatePill(state.selectedDate) : null
+      ].filter(Boolean)),
       H.el('div', { className: 'sc-error-row' }, [
         H.el('div', { className: 'sc-sub', style: { marginBottom: '0' }, text: message }),
         H.el('button', { type: 'button', className: 'sc-retry-btn', text: 'Coba lagi', onClick: retryFn })
@@ -2313,6 +2691,9 @@
       const rows = Array.isArray(data) ? data : [];
       state.auditHasNext = rows.length > AUDIT_PAGE_SIZE;
       const visible = state.auditHasNext ? rows.slice(0, AUDIT_PAGE_SIZE) : rows;
+      if (state.auditPage === 0 && state.auditActionFilter === 'all') {
+        markAuditSeen(visible.length > 0 && visible[0].created_at ? visible[0].created_at : new Date().toISOString());
+      }
       if (visible.length === 0) {
         renderEmptyOrError(dom.auditList, dom.auditPager, 'Belum ada log aktivitas', 'Tidak ada jejak aktivitas pada filter ini.');
         return;
@@ -4848,51 +5229,41 @@
   // =========================================================================
   function bindEvents() {
     dom.userAvatar.addEventListener('click', openAccountModal);
-    dom.accountBtn.addEventListener('click', openAccountModal);
+    if (dom.accountBtn) dom.accountBtn.addEventListener('click', openAccountModal);
+    if (dom.auditBellBtn) {
+      dom.auditBellBtn.addEventListener('click', () => {
+        state.auditActionFilter = 'all';
+        state.auditPage = 0;
+        switchSection('audit');
+      });
+    }
     dom.refreshBtn.addEventListener('click', () => {
       refreshCurrentSection();
       showToast('Data disegarkan.');
     });
 
-    dom.dashPrevDate.addEventListener('click', () => {
-      state.selectedDate = H.shiftDateStr(state.selectedDate, -1);
-      state.dashPage = 0;
-      syncDashControls();
-      loadDashSummary();
-      loadDashList();
-    });
-    dom.dashNextDate.addEventListener('click', () => {
-      const next = H.shiftDateStr(state.selectedDate, 1);
-      if (next > H.todayWib()) return;
-      state.selectedDate = next;
-      state.dashPage = 0;
-      syncDashControls();
-      loadDashSummary();
-      loadDashList();
-    });
-    dom.dashTodayBtn.addEventListener('click', () => {
-      if (state.selectedDate === H.todayWib()) return;
-      state.selectedDate = H.todayWib();
-      state.dashPage = 0;
-      syncDashControls();
-      loadDashSummary();
-      loadDashList();
-    });
-    dom.dashDateInput.addEventListener('change', () => {
-      const val = dom.dashDateInput.value;
-      if (!H.isValidDateStr(val)) {
-        dom.dashDateInput.value = state.selectedDate;
-        return;
-      }
-      state.selectedDate = val > H.todayWib() ? H.todayWib() : val;
-      state.dashPage = 0;
-      syncDashControls();
-      loadDashSummary();
-      loadDashList();
-    });
+    if (dom.dashPrevDate) {
+      dom.dashPrevDate.addEventListener('click', () => setSelectedDate(H.shiftDateStr(state.selectedDate, -1)));
+    }
+    if (dom.dashNextDate) {
+      dom.dashNextDate.addEventListener('click', () => setSelectedDate(H.shiftDateStr(state.selectedDate, 1)));
+    }
+    if (dom.dashTodayBtn) {
+      dom.dashTodayBtn.addEventListener('click', () => setSelectedDate(H.todayWib()));
+    }
+    if (dom.dashDateInput) {
+      dom.dashDateInput.addEventListener('change', () => {
+        const val = dom.dashDateInput.value;
+        if (!H.isValidDateStr(val)) {
+          dom.dashDateInput.value = state.selectedDate;
+          return;
+        }
+        setSelectedDate(val);
+      });
+    }
 
-    dom.dashQuickAdd.addEventListener('click', openNewTransactionModal);
-    dom.dashQuickExport.addEventListener('click', () => switchSection('report'));
+    if (dom.dashQuickAdd) dom.dashQuickAdd.addEventListener('click', openNewTransactionModal);
+    if (dom.dashQuickExport) dom.dashQuickExport.addEventListener('click', () => switchSection('report'));
 
     dom.dashSubtabTx.addEventListener('click', () => {
       state.dashSubTab = 'transactions';
@@ -5002,11 +5373,14 @@
       loadAuditSection();
     });
 
-    dom.navDash.addEventListener('click', () => switchSection('dash'));
-    dom.navDebt.addEventListener('click', () => switchSection('debt'));
-    dom.navReport.addEventListener('click', () => switchSection('report'));
-    dom.navWorkers.addEventListener('click', () => switchSection('workers'));
-    dom.navAudit.addEventListener('click', () => switchSection('audit'));
+    if (dom.navDash) dom.navDash.addEventListener('click', () => switchSection('dash'));
+    if (dom.navTx) dom.navTx.addEventListener('click', () => switchSection('tx'));
+    if (dom.navAdd) dom.navAdd.addEventListener('click', openNewTransactionModal);
+    if (dom.navDebt) dom.navDebt.addEventListener('click', () => switchSection('debt'));
+    if (dom.navMenu) dom.navMenu.addEventListener('click', openMenuSheet);
+    if (dom.navReport) dom.navReport.addEventListener('click', () => switchSection('report'));
+    if (dom.navWorkers) dom.navWorkers.addEventListener('click', () => switchSection('workers'));
+    if (dom.navAudit) dom.navAudit.addEventListener('click', () => switchSection('audit'));
 
     dom.modalClose.addEventListener('click', () => closeModal());
     dom.modalBackdrop.addEventListener('click', (e) => {
@@ -5024,7 +5398,10 @@
       userName: g('userName'),
       refreshBtn: g('refreshBtn'),
       accountBtn: g('accountBtn'),
+      auditBellBtn: g('auditBellBtn'),
+      auditBellBadge: g('auditBellBadge'),
       secDash: g('secDash'),
+      secTx: g('secTx'),
       secDebt: g('secDebt'),
       secReport: g('secReport'),
       secWorkers: g('secWorkers'),
@@ -5035,6 +5412,7 @@
       dashNextDate: g('dashNextDate'),
       dashTodayBtn: g('dashTodayBtn'),
       dashBanner: g('dashBanner'),
+      txBanner: g('txBanner'),
       dashSummaryCard: g('dashSummaryCard'),
       dashChartCard: g('dashChartCard'),
       dashQuickAdd: g('dashQuickAdd'),
@@ -5078,7 +5456,10 @@
       auditPagerInfo: g('auditPagerInfo'),
       auditNextPage: g('auditNextPage'),
       navDash: g('navDash'),
+      navTx: g('navTx'),
+      navAdd: g('navAdd'),
       navDebt: g('navDebt'),
+      navMenu: g('navMenu'),
       navDebtDot: g('navDebtDot'),
       navReport: g('navReport'),
       navWorkers: g('navWorkers'),

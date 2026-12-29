@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/css/style.css?v=pwa2">
   <link rel="stylesheet" href="../assets/css/worker.css?v=1.5.5">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=1.0.1">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=1.0.2">
   <link rel="stylesheet" href="../assets/css/deposit-flow.css?v=1.0.1">
   <link rel="stylesheet" href="../assets/css/transfer-flow.css?v=1.0.0">
   <link rel="stylesheet" href="../assets/css/admin-purge.css?v=1.0.1">
@@ -24,9 +24,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="B&amp;N Coppee">
   <link rel="manifest" href="../manifest.webmanifest?v=14">
-  <link rel="icon" type="image/png" href="./assets/img/favicon.png?v=14">
-  <link rel="icon" type="image/png" sizes="192x192" href="./assets/img/icon-192.png?v=14">
-  <link rel="apple-touch-icon" sizes="180x180" href="./assets/img/apple-touch-icon.png?v=14">
+  <link rel="icon" type="image/png" href="../assets/img/favicon.png?v=14">
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png?v=14">
+  <link rel="apple-touch-icon" sizes="180x180" href="../assets/img/apple-touch-icon.png?v=14">
 </head>
 <body class="worker-body">
   <main class="worker-page">
@@ -45,16 +45,24 @@
 
       <div id="appContent" hidden>
 
-        <!-- Header -->
-        <header class="worker-topbar">
-          <div class="user-chip">
-            <button id="userAvatar" class="avatar admin-header-avatar" type="button" aria-label="Buka info akun">SA</button>
-            <div>
-              <div id="userName" class="user-name">Super Admin</div>
-              <div class="user-sub">Super Admin · B & N Coppee</div>
+        <!-- Header (1 Baris Ramping) -->
+        <header class="worker-topbar admin-topbar">
+          <div class="user-chip admin-brand-chip">
+            <button id="userAvatar" class="avatar admin-header-avatar" type="button" aria-label="Buka info akun">CE</button>
+            <div class="admin-brand-line">
+              <span id="userName" class="admin-brand-name">CEO</span>
+              <span class="admin-brand-sep" aria-hidden="true">·</span>
+              <span class="admin-brand-shop">B &amp; N Coppee</span>
             </div>
           </div>
           <div class="topbar-actions">
+            <button id="auditBellBtn" class="icon-btn admin-bell-btn" type="button" aria-label="Audit aktivitas">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <span id="auditBellBadge" class="admin-bell-badge" hidden>0</span>
+            </button>
             <button id="refreshBtn" class="icon-btn" type="button" aria-label="Segarkan data">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10"/>
@@ -62,77 +70,29 @@
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
               </svg>
             </button>
-            <button id="accountBtn" class="icon-btn" type="button" aria-label="Akun dan keluar">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                <polyline points="16 17 21 12 16 7"/>
-                <line x1="21" y1="12" x2="9" y2="12"/>
-              </svg>
-            </button>
           </div>
         </header>
 
-        <!-- 1. DASHBOARD -->
+        <!-- 1. BERANDA (2 Kartu Utama) -->
         <section id="secDash" class="admin-section">
-          <nav id="dashTabs" class="worker-tabs" aria-label="Filter pekerja"></nav>
+          <div id="dashBanner" class="view-banner" role="note" hidden></div>
 
-          <div class="date-bar">
+          <section id="dashSummaryCard" class="summary-card" aria-live="polite"></section>
+
+          <section id="dashChartCard" class="chart-card" aria-live="polite"></section>
+        </section>
+
+        <!-- 2. TRANSAKSI HARIAN -->
+        <section id="secTx" class="admin-section" hidden>
+          <div id="txBanner" class="view-banner" role="note" hidden></div>
+
+          <div class="date-bar tx-date-bar">
             <button id="dashPrevDate" class="date-nav-btn" type="button" aria-label="Hari sebelumnya">‹</button>
             <div class="date-input-wrap">
               <input id="dashDateInput" class="date-input" type="date" aria-label="Pilih tanggal">
             </div>
             <button id="dashNextDate" class="date-nav-btn" type="button" aria-label="Hari berikutnya">›</button>
             <button id="dashTodayBtn" class="date-today-btn" type="button">Hari ini</button>
-          </div>
-
-          <div id="dashBanner" class="view-banner" role="note" hidden></div>
-
-          <section id="dashSummaryCard" class="summary-card" aria-live="polite"></section>
-
-          <section id="dashChartCard" class="chart-card" aria-live="polite"></section>
-
-          <div class="quick-grid is-4">
-            <button id="dashQuickAdd" class="quick-btn" type="button">
-              <span class="quick-ico indigo" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
-                  <line x1="12" y1="5" x2="12" y2="19"/>
-                  <line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-              </span>
-          <span class="quick-text">Catat</span>
-            </button>
-            <button id="dashQuickMenu" class="quick-btn" type="button" onclick="window.ProductMenu && window.ProductMenu.openManagerModal()">
-              <span class="quick-ico indigo" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="8" y1="6" x2="21" y2="6"/>
-                  <line x1="8" y1="12" x2="21" y2="12"/>
-                  <line x1="8" y1="18" x2="21" y2="18"/>
-                  <line x1="3" y1="6" x2="3.01" y2="6"/>
-                  <line x1="3" y1="12" x2="3.01" y2="12"/>
-                  <line x1="3" y1="18" x2="3.01" y2="18"/>
-                </svg>
-              </span>
-              <span class="quick-text">Menu</span>
-            </button>
-            <button id="dashQuickExport" class="quick-btn" type="button">
-              <span class="quick-ico emerald" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <polyline points="7 10 12 15 17 10"/>
-                  <line x1="12" y1="15" x2="12" y2="3"/>
-                </svg>
-              </span>
-              <span class="quick-text">Backup</span>
-            </button>
-            <button id="dashQuickBank" class="quick-btn" type="button">
-              <span class="quick-ico indigo" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="5" width="20" height="14" rx="2"/>
-                  <line x1="2" y1="10" x2="22" y2="10"/>
-                </svg>
-              </span>
-              <span class="quick-text">Rekening</span>
-            </button>
           </div>
 
           <div class="subtabs" role="tablist">
@@ -239,13 +199,30 @@
           </nav>
         </section>
 
-        <!-- Bottom Navigation Admin (5 Tab) -->
+        <!-- Bottom Navigation Admin (5 Tab + Tombol + Tengah) -->
         <nav class="bottom-nav admin-bottom-nav" aria-label="Navigasi admin">
           <button id="navDash" class="nav-btn is-active" type="button">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
             </svg>
-            <span class="nav-label">Ringkas</span>
+            <span class="nav-label">Beranda</span>
+          </button>
+
+          <button id="navTx" class="nav-btn" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="8" y1="13" x2="16" y2="13"/>
+              <line x1="8" y1="17" x2="13" y2="17"/>
+            </svg>
+            <span class="nav-label">Transaksi</span>
+          </button>
+
+          <button id="navAdd" class="fab-btn" type="button" aria-label="Catat transaksi baru">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
           </button>
 
           <button id="navDebt" class="nav-btn" type="button">
@@ -257,31 +234,13 @@
             <span class="nav-label">Piutang</span>
           </button>
 
-          <button id="navReport" class="nav-btn" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="6" y1="20" x2="6" y2="12"/>
-              <line x1="12" y1="20" x2="12" y2="6"/>
-              <line x1="18" y1="20" x2="18" y2="14"/>
+          <button id="navMenu" class="nav-btn" type="button" aria-label="Buka menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="18" x2="20" y2="18"/>
             </svg>
-            <span class="nav-label">Laporan</span>
-          </button>
-
-          <button id="navWorkers" class="nav-btn" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-            </svg>
-            <span class="nav-label">Pekerja</span>
-          </button>
-
-          <button id="navAudit" class="nav-btn" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              <polyline points="9 12 11 14 15 10"/>
-            </svg>
-            <span class="nav-label">Audit</span>
+            <span class="nav-label">Menu</span>
           </button>
         </nav>
 
@@ -316,7 +275,7 @@
   <script src="../assets/js/transfer-flow.js?v=1.1.1"></script>
   <script src="../assets/js/admin-purge.js?v=1.0.1"></script>
   <script src="../assets/js/product-menu.js?v=1.0.6"></script>
-  <script src="../assets/js/admin.js?v=1.6.3"></script>
+  <script src="../assets/js/admin.js?v=1.7.0"></script>
   <script>
     window.BKAuth.initProtectedPage({
       requiredRole: 'super_admin',
