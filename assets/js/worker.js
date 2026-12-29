@@ -1531,26 +1531,29 @@
               text: H.formatRupiah(tx.total_amount)
             })
           ]),
-          H.el('div', { className: 'tx-meta-row' }, [
-            H.el('span', { className: 'tx-meta' }, [
-              H.el('span', { className: 'worker-tag' }, [
-                H.el('span', { className: 'worker-tag-dot', style: { backgroundColor: color } }),
-                document.createTextNode(creator)
-              ]),
-              isMine ? H.el('span', { className: 'me-tag', text: 'Saya' }) : null,
-              document.createTextNode(
-                '· ' +
-                (state.selectedTab === 'debt'
-                  ? H.formatDateTimeWib(tx.created_at)
-                  : H.formatTimeWib(tx.created_at))
-              )
+          H.el('div', { className: 'tx-meta-row w-tx-mid-row' }, [
+            H.el('div', { className: 'w-tx-meta-left' }, [
+              H.el('span', { className: 'w-tx-author' }, [
+                H.el('span', { className: 'worker-tag' }, [
+                  H.el('span', { className: 'worker-tag-dot', style: { backgroundColor: color } }),
+                  document.createTextNode(creator)
+                ]),
+                isMine ? H.el('span', { className: 'me-tag', text: 'Saya' }) : null
+              ].filter(Boolean)),
+              H.el('span', {
+                className: 'w-tx-date',
+                text:
+                  state.selectedTab === 'debt'
+                    ? H.formatDateTimeWib(tx.created_at)
+                    : H.formatTimeWib(tx.created_at)
+              })
             ]),
-            H.el('span', { className: 'status-badge ' + st.cls, text: st.label })
+            H.el('span', { className: 'status-badge w-tx-status ' + st.cls, text: st.label })
           ])
         ];
 
         const bottomRow = [
-          H.el('span', { className: 'tx-meta', text: tx.transaction_number })
+          H.el('span', { className: 'tx-meta w-tx-num', text: tx.transaction_number })
         ];
         if (tx.payment_status === 'partial' || tx.payment_status === 'unpaid') {
           bottomRow.push(
@@ -1560,7 +1563,7 @@
             })
           );
         }
-        cardChildren.push(H.el('div', { className: 'tx-meta-row' }, bottomRow));
+        cardChildren.push(H.el('div', { className: 'tx-meta-row w-tx-bottom-row' }, bottomRow));
 
         const pills = [];
         if (isViaOwner) {
@@ -1585,7 +1588,7 @@
           'button',
           {
             type: 'button',
-            className: 'tx-card' + (isOverdue ? ' tx-card--overdue' : ''),
+            className: 'tx-card w-tx-card' + (isOverdue ? ' tx-card--overdue' : ''),
             style: { borderLeftColor: color },
             onClick: () => openDetailModal(tx.id)
           },

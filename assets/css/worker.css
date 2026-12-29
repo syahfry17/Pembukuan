@@ -1817,3 +1817,139 @@ body.worker-body {
   font-weight: 600;
   flex: 0 0 auto;
 }
+
+/* ===== Perbaikan Responsif Kartu Transaksi & Chip Filter (Khusus Barista w-*) ===== */
+.w-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-x: visible;
+  margin-top: 10px;
+  padding-bottom: 2px;
+}
+
+.w-filter-chips .chip {
+  min-height: 38px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  line-height: 1.15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+@media (min-width: 420px) {
+  .w-filter-chips {
+    gap: 7px;
+  }
+  .w-filter-chips .chip {
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+}
+
+.w-tx-card .tx-card-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
+}
+
+.w-tx-card .tx-buyer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.w-tx-card .tx-amount {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-tx-card .w-tx-mid-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+
+.w-tx-card .w-tx-meta-left {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-tx-card .w-tx-author {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.w-tx-card .worker-tag {
+  max-width: 100%;
+}
+
+.w-tx-card .w-tx-date {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.w-tx-card .w-tx-status {
+  justify-self: end;
+  align-self: start;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.w-tx-card .w-tx-bottom-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.w-tx-card .w-tx-num {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.w-tx-card .tx-remaining {
+  justify-self: end;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 340px) {
+  .w-tx-card {
+    padding: 12px;
+  }
+  .w-tx-card .w-tx-meta-left {
+    font-size: 11px;
+  }
+  .w-tx-card .w-tx-status {
+    font-size: 10.5px;
+    padding: 2px 7px;
+  }
+  .w-filter-chips .chip {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+}
