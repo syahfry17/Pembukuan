@@ -742,6 +742,9 @@
     if (dom.dashChartCard) {
       dom.dashChartCard.hidden = !isAll;
     }
+    if (dom.dashTopMenuCard) {
+      dom.dashTopMenuCard.hidden = !isAll;
+    }
   }
 
   function renderDashChips() {
@@ -1388,12 +1391,121 @@
     ));
   }
 
+
+  let topMenuToken = 0;
+
+  async function loadDashTopMenu(dateStr) {
+    if (!dom.dashTopMenuCard) return;
+    const myToken = ++topMenuToken;
+    const targetDate = String(dateStr || state.dashDate || H.todayWIB());
+
+    dom.dashTopMenuCard.replaceChildren(
+      H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
+      H.el('p', { className: 'chart-sub', text: 'Memuat gabungan semua barista...' })
+    );
+
+    try {
+      const { startIso, endIso } = H.dayBoundsWIB(targetDate);
+      const { data: txs, error: txErr } = await state.client
+        .from('transactions')
+        .select('id')
+        .neq('payment_status', 'cancelled')
+        .gte('created_at', startIso)
+        .lt('created_at', endIso);
+
+      if (txErr) throw txErr;
+      if (myToken !== topMenuToken) return;
+
+      const ids = (txs || []).map((t) => t.id);
+      if (ids.length === 0) {
+        dom.dashTopMenuCard.replaceChildren(
+          H.el('div', { className: 'chart-head' }, [
+            H.el('div', {}, [
+              H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
+              H.el('div', { className: 'chart-sub', text: 'Gabungan semua barista · Zona WIB' })
+            ])
+          ]),
+          H.el('p', { className: 'hint-text', text: 'Belum ada transaksi aktif pada tanggal ini.' })
+        );
+        return;
+      }
+
+      const map = new Map();
+      for (let i = 0; i < ids.length; i += 50) {
+        const batch = ids.slice(i, i + 50);
+        const { data: items, error: itErr } = await state.client
+          .from('transaction_items')
+          .select('product_name, quantity, unit_price, subtotal')
+          .in('transaction_id', batch);
+        if (itErr) throw itErr;
+        if (myToken !== topMenuToken) return;
+
+        for (const it of items || []) {
+          const name = String(it.product_name || 'Menu').trim() || 'Menu';
+          const key = name.toLowerCase();
+          const qty = Number(it.quantity || 0);
+          const sub = Number(it.subtotal != null ? it.subtotal : qty * Number(it.unit_price || 0));
+          const prev = map.get(key) || { name, qty: 0, total: 0 };
+          prev.qty += qty;
+          prev.total += sub;
+          map.set(key, prev);
+        }
+      }
+
+      const topList = Array.from(map.values())
+        .sort((a, b) => (b.qty - a.qty) || (b.total - a.total) || a.name.localeCompare(b.name))
+        .slice(0, 5);
+
+      const frag = document.createDocumentFragment();
+      frag.appendChild(
+        H.el('div', { className: 'chart-head' }, [
+          H.el('div', {}, [
+            H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
+            H.el('div', { className: 'chart-sub', text: 'Top 5 gabungan semua barista · Zona WIB' })
+          ])
+        ])
+      );
+
+      if (topList.length === 0) {
+        frag.appendChild(
+          H.el('p', { className: 'hint-text', text: 'Belum ada item terjual pada tanggal ini.' })
+        );
+      } else {
+        const ul = H.el('ul', { className: 'top-menu-list' });
+        topList.forEach((m, idx) => {
+          ul.appendChild(
+            H.el('li', { className: 'top-menu-row' }, [
+              H.el('div', { className: 'top-menu-left' }, [
+                H.el('span', { className: 'top-menu-rank', text: String(idx + 1) }),
+                H.el('span', { className: 'top-menu-name', text: m.name })
+              ]),
+              H.el('div', { className: 'top-menu-right' }, [
+                H.el('div', { className: 'top-menu-qty', text: m.qty + ' cup' }),
+                H.el('div', { className: 'top-menu-sum', text: H.formatRp(m.total) })
+              ])
+            ])
+          );
+        });
+        frag.appendChild(ul);
+      }
+
+      dom.dashTopMenuCard.replaceChildren(frag);
+    } catch (err) {
+      if (myToken !== topMenuToken) return;
+      dom.dashTopMenuCard.replaceChildren(
+        H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
+        H.el('p', { className: 'chart-sub', text: 'Gagal memuat menu terlaris.' })
+      );
+    }
+  }
+
   async function loadDashSummary() {
     const token = ++state.dashSummaryToken;
     const isAll = state.dashWorkerTab === 'all';
 
     if (isAll) {
       renderSummaryLoading(dom.dashSummaryCard, 'OMZET HARIAN', '');
+      loadDashTopMenu(state.dashDate);
       dom.dashChartCard.replaceChildren(
         H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
         H.el('p', { className: 'chart-sub', text: 'Memuat grafik...' })
@@ -5415,6 +5527,7 @@
       txBanner: g('txBanner'),
       dashSummaryCard: g('dashSummaryCard'),
       dashChartCard: g('dashChartCard'),
+      dashTopMenuCard: g('dashTopMenuCard'),
       dashQuickAdd: g('dashQuickAdd'),
       dashQuickExport: g('dashQuickExport'),
       dashSubtabTx: g('dashSubtabTx'),
