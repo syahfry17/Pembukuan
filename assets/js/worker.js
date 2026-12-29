@@ -34,6 +34,7 @@
     isLoadingMore: false,
     hideAmounts: H.safeStorageGet(HIDE_KEY) === '1',
     openDebtCount: null,
+    openDebtTotal: null,
     summaryToken: 0,
     homeCupsToken: 0,
     lastHomeCups: null,
@@ -866,7 +867,7 @@
         if (state.lastSummary && state.lastSummary.mode === 'worker') {
           renderWorkerSummaryCard(state.lastSummary.data);
         } else if (state.lastSummary && state.lastSummary.mode === 'debt') {
-          renderDebtSummaryCard(state.lastSummary.count);
+          renderDebtSummaryCard(state.lastSummary.count, state.lastSummary.total);
         }
         if (state.view === 'home' && state.lastHomeCups) {
           renderHomeCupsCard(state.lastHomeCups.rows, state.lastHomeCups.workerName, state.lastHomeCups.dateStr);
@@ -875,21 +876,23 @@
     }, [makeEyeSvg(state.hideAmounts)]);
   }
 
-  function renderDebtSummaryCard(countVal) {
-    state.lastSummary = { mode: 'debt', count: countVal };
+  function renderDebtSummaryCard(countVal, totalVal) {
+    state.lastSummary = { mode: 'debt', count: countVal, total: totalVal };
     setSummaryTheme('theme-debt');
     dom.summaryCard.replaceChildren(
       H.el('div', { className: 'sc-top' }, [
-        H.el('span', { className: 'sc-label', text: 'SEMUA TAGIHAN BELUM LUNAS' })
+        H.el('span', { className: 'sc-label', text: 'TOTAL PIUTANG AKTIF' }),
+        makeEyeButton()
       ]),
       H.el('div', {
         className: 'sc-amount',
-        text: countVal === null ? '—' : countVal + ' nota aktif'
+        text: totalVal === null || totalVal === undefined ? '—' : displayMoney(totalVal)
       }),
       H.el('div', {
         className: 'sc-sub',
         style: { marginBottom: '0' },
-        text: 'Mencakup seluruh tanggal & semua pekerja agar pelunasan lintas shift mudah dicari.'
+        text: (countVal === null || countVal === undefined ? '—' : countVal) +
+          ' nota belum lunas / cicilan dari semua pekerja & tanggal.'
       })
     );
   }
@@ -966,24 +969,34 @@
     const token = ++state.summaryToken;
 
     if (state.selectedTab === 'debt') {
-      renderSummaryLoading('SEMUA TAGIHAN BELUM LUNAS', 'theme-debt');
+      renderSummaryLoading('TOTAL PIUTANG AKTIF', 'theme-debt');
       try {
-        const { count, error } = await state.client
-          .from('transactions')
-          .select('id', { count: 'exact', head: true })
-          .in('payment_status', ['unpaid', 'partial']);
+        const { data, error } = await state.client.rpc('get_open_debt_summary');
 
         if (token !== state.summaryToken) return;
         if (error) {
-          renderSummaryError('SEMUA TAGIHAN BELUM LUNAS', 'Gagal memuat jumlah piutang aktif.', 'theme-debt');
+          const mapped = H.mapRpcError(error);
+          if (mapped.isAuth) {
+            global.location.replace('../index.html?reason=inactive');
+            return;
+          }
+          renderSummaryError('TOTAL PIUTANG AKTIF', mapped.message || 'Gagal memuat total piutang aktif.', 'theme-debt');
           return;
         }
-        state.openDebtCount = typeof count === 'number' ? count : 0;
+        const row = Array.isArray(data) ? data[0] : data;
+        const openCount = row ? Number(row.open_count) : NaN;
+        const totalRem = row ? Number(row.total_remaining) : NaN;
+        if (!Number.isFinite(openCount) || !Number.isFinite(totalRem)) {
+          renderSummaryError('TOTAL PIUTANG AKTIF', 'Format ringkasan piutang tidak valid.', 'theme-debt');
+          return;
+        }
+        state.openDebtCount = openCount;
+        state.openDebtTotal = totalRem;
         renderWorkerTabs();
-        renderDebtSummaryCard(state.openDebtCount);
+        renderDebtSummaryCard(state.openDebtCount, state.openDebtTotal);
       } catch (_err) {
         if (token !== state.summaryToken) return;
-        renderSummaryError('SEMUA TAGIHAN BELUM LUNAS', 'Koneksi terputus saat memuat piutang.', 'theme-debt');
+        renderSummaryError('TOTAL PIUTANG AKTIF', 'Koneksi terputus saat memuat piutang.', 'theme-debt');
       }
       return;
     }
