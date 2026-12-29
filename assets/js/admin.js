@@ -1040,8 +1040,8 @@
     dom.dashChartCard.appendChild(
       H.el('div', { className: 'chart-head' }, [
         H.el('div', {}, [
-          H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir (Rp)' }),
-          H.el('div', { className: 'chart-sub', text: startLabel + ' – ' + endLabel + ' · Zona WIB' })
+          H.el('div', { className: 'chart-title', text: 'Tren 7 Hari Terakhir' }),
+          H.el('div', { className: 'chart-sub', text: startLabel + ' – ' + endLabel })
         ])
       ])
     );
@@ -1425,7 +1425,7 @@
           H.el('div', { className: 'chart-head' }, [
             H.el('div', {}, [
               H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
-              H.el('div', { className: 'chart-sub', text: 'Gabungan semua barista · Zona WIB' })
+              H.el('div', { className: 'chart-sub', text: 'Gabungan semua barista' })
             ])
           ]),
           H.el('p', { className: 'hint-text', text: 'Belum ada transaksi aktif pada tanggal ini.' })
@@ -1464,7 +1464,7 @@
         H.el('div', { className: 'chart-head' }, [
           H.el('div', {}, [
             H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
-            H.el('div', { className: 'chart-sub', text: 'Top 5 gabungan semua barista · Zona WIB' })
+            H.el('div', { className: 'chart-sub', text: 'Top 5 gabungan semua barista' })
           ])
         ])
       );
