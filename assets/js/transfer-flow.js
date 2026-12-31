@@ -786,7 +786,7 @@
         }
       });
 
-      sheet.bodyEl.replaceChildren(
+      sheet.bodyEl.replaceChildren(...[
         alertBox,
         H.el('div', null, [H.el('label', { for: 'tfFormBank', className: 'tf-label', text: 'Nama Bank' }), bankInput, bankErr]),
         H.el('div', null, [H.el('label', { for: 'tfFormNum', className: 'tf-label', text: 'Nomor Rekening' }), numInput, H.el('div', { className: 'tf-hint', style: { marginTop: '3px' }, text: 'Disimpan sebagai teks angka bersih agar angka 0 di depan tidak hilang.' }), numErr]),
@@ -796,7 +796,7 @@
         !canActivate ? H.el('div', { className: 'tf-box is-warn tf-hint', text: 'Slot aktif penuh (3/3). Simpan sebagai nonaktif atau nonaktifkan salah satu dulu.' }) : null,
         saveBtn,
         backBtn
-      );
+      ].filter(Boolean));
     }
 
     async function toggleActive(row) {
