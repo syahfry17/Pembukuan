@@ -733,7 +733,7 @@
       numInput.setAttribute('inputmode', 'numeric');
       const numErr = H.el('div', { className: 'tf-field-err', hidden: true });
 
-      const holderInput = H.el('input', { id: 'tfFormHolder', className: 'tf-input', type: 'text', placeholder: 'Contoh: SYAHFRY', value: isEdit ? String(existing.account_holder || '') : '' });
+      const holderInput = H.el('input', { id: 'tfFormHolder', className: 'tf-input', type: 'text', placeholder: 'Nama sesuai buku rekening', value: isEdit ? String(existing.account_holder || '') : '' });
       holderInput.maxLength = 80;
       const holderErr = H.el('div', { className: 'tf-field-err', hidden: true });
 
