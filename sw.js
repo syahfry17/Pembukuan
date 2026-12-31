@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bncoppee-static-v3';
+const CACHE_NAME = 'bncoppee-static-v4';
 const STATIC_ASSETS = [
   './manifest.webmanifest',
   './assets/img/icon-192.png',
