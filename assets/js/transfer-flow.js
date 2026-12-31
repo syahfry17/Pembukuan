@@ -75,7 +75,7 @@
 
   function buildBankLabel(bankName) {
     const name = String(bankName || '').trim() || 'Bank';
-    return /bank/i.test(name) ? name : ('Bank ' + name);
+    return name;
   }
 
   function buildTransferNote(bank) {
