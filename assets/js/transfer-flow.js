@@ -724,11 +724,11 @@
       sheet.setTitle(isEdit ? 'Edit Rekening' : 'Tambah Rekening Baru');
 
       const alertBox = H.el('div', { className: 'tf-alert', role: 'alert', hidden: true });
-      const bankInput = H.el('input', { id: 'tfFormBank', className: 'tf-input', type: 'text', placeholder: 'Contoh: BRI, Mandiri, BCA', value: isEdit ? String(existing.bank_name || '') : '' });
+      const bankInput = H.el('input', { id: 'tfFormBank', className: 'tf-input', type: 'text', placeholder: 'Nama bank', value: isEdit ? String(existing.bank_name || '') : '' });
       bankInput.maxLength = 40;
       const bankErr = H.el('div', { className: 'tf-field-err', hidden: true });
 
-      const numInput = H.el('input', { id: 'tfFormNum', className: 'tf-input', type: 'text', placeholder: 'Hanya angka (boleh spasi)', value: isEdit ? cleanAccountNumber(existing.account_number) : '' });
+      const numInput = H.el('input', { id: 'tfFormNum', className: 'tf-input', type: 'text', placeholder: 'Nomor rekening', value: isEdit ? cleanAccountNumber(existing.account_number) : '' });
       numInput.maxLength = 40;
       numInput.setAttribute('inputmode', 'numeric');
       const numErr = H.el('div', { className: 'tf-field-err', hidden: true });
