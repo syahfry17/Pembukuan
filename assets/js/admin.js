@@ -1417,59 +1417,19 @@
     );
 
     try {
-      const startDt = new Date(targetDate + 'T00:00:00+07:00');
-      const endDt = new Date(startDt.getTime() + 86400000);
-      const startIso = startDt.toISOString();
-      const endIso = endDt.toISOString();
-      const { data: txs, error: txErr } = await state.client
-        .from('transactions')
-        .select('id')
-        .neq('payment_status', 'cancelled')
-        .gte('created_at', startIso)
-        .lt('created_at', endIso);
+      const { data, error } = await state.client.rpc('get_admin_top_menu', {
+        p_date: targetDate,
+        p_limit: 5
+      });
 
-      if (txErr) throw txErr;
       if (myToken !== topMenuToken) return;
+      if (error) throw error;
 
-      const ids = (txs || []).map((t) => t.id);
-      if (ids.length === 0) {
-        dom.dashTopMenuCard.replaceChildren(
-          H.el('div', { className: 'chart-head' }, [
-            H.el('div', {}, [
-              H.el('div', { className: 'chart-title', text: 'Menu Terlaris Hari Ini' }),
-              H.el('div', { className: 'chart-sub', text: 'Gabungan semua barista' })
-            ])
-          ]),
-          H.el('p', { className: 'hint-text', text: 'Belum ada transaksi aktif pada tanggal ini.' })
-        );
-        return;
-      }
-
-      const map = new Map();
-      for (let i = 0; i < ids.length; i += 50) {
-        const batch = ids.slice(i, i + 50);
-        const { data: items, error: itErr } = await state.client
-          .from('transaction_items')
-          .select('product_name, quantity, unit_price, subtotal')
-          .in('transaction_id', batch);
-        if (itErr) throw itErr;
-        if (myToken !== topMenuToken) return;
-
-        for (const it of items || []) {
-          const name = String(it.product_name || 'Menu').trim() || 'Menu';
-          const key = name.toLowerCase();
-          const qty = Number(it.quantity || 0);
-          const sub = Number(it.subtotal != null ? it.subtotal : qty * Number(it.unit_price || 0));
-          const prev = map.get(key) || { name, qty: 0, total: 0 };
-          prev.qty += qty;
-          prev.total += sub;
-          map.set(key, prev);
-        }
-      }
-
-      const topList = Array.from(map.values())
-        .sort((a, b) => (b.qty - a.qty) || (b.total - a.total) || a.name.localeCompare(b.name))
-        .slice(0, 5);
+      const topList = (Array.isArray(data) ? data : []).map((row) => ({
+        name: String((row && row.product_name) || 'Menu').trim() || 'Menu',
+        qty: Number((row && row.total_qty) || 0) || 0,
+        total: Number((row && row.total_subtotal) || 0) || 0
+      }));
 
       const frag = document.createDocumentFragment();
       frag.appendChild(
@@ -1483,7 +1443,7 @@
 
       if (topList.length === 0) {
         frag.appendChild(
-          H.el('p', { className: 'hint-text', text: 'Belum ada item terjual pada tanggal ini.' })
+          H.el('p', { className: 'hint-text', text: 'Belum ada transaksi aktif pada tanggal ini.' })
         );
       } else {
         const ul = H.el('ul', { className: 'top-menu-list' });
