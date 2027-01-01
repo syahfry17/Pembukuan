@@ -4,6 +4,11 @@
   const CACHE_TTL_MS = 60 * 1000; // 1 menit cache ringan
   let cachedMenus = null;
   let lastFetchedAt = 0;
+  let cachedActiveMenus = null;
+  let activeFetchedAt = 0;
+  let inflightAll = null;
+  let inflightActive = null;
+  let cacheVersion = 0;
 
   let fallbackClient = null;
   function getClient() {
@@ -71,36 +76,86 @@
     const force = Boolean(opts.force);
     const now = Date.now();
 
-    if (!force && cachedMenus && now - lastFetchedAt < CACHE_TTL_MS) {
-      return onlyActive ? cachedMenus.filter((m) => m.is_active) : cachedMenus.slice();
+    if (!force) {
+      if (cachedMenus && now - lastFetchedAt < CACHE_TTL_MS) {
+        return onlyActive ? cachedMenus.filter((m) => m.is_active) : cachedMenus.slice();
+      }
+      if (onlyActive && cachedActiveMenus && now - activeFetchedAt < CACHE_TTL_MS) {
+        return cachedActiveMenus.slice();
+      }
+      if (inflightAll) {
+        const all = await inflightAll;
+        return onlyActive ? all.filter((m) => m.is_active) : all.slice();
+      }
+      if (onlyActive && inflightActive) {
+        const active = await inflightActive;
+        return active.slice();
+      }
     }
 
     const sb = getClient();
     if (!sb) throw new Error('Koneksi Supabase belum siap.');
 
-    let query = sb
-      .from('product_menus')
-      .select('id, name, is_active, sort_order')
-      .order('sort_order', { ascending: true })
-      .order('name', { ascending: true });
+    if (force) {
+      cacheVersion += 1;
+    }
+
+    const myVersion = cacheVersion;
+    const reqPromise = (async () => {
+      let query = sb
+        .from('product_menus')
+        .select('id, name, is_active, sort_order')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+
+      if (onlyActive) {
+        query = query.eq('is_active', true);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+
+      const rows = Array.isArray(data) ? data : [];
+      if (myVersion === cacheVersion) {
+        if (!onlyActive) {
+          cachedMenus = rows;
+          lastFetchedAt = now;
+          cachedActiveMenus = null;
+          activeFetchedAt = 0;
+        } else if (!cachedMenus || now >= lastFetchedAt) {
+          cachedActiveMenus = rows;
+          activeFetchedAt = now;
+        }
+      }
+      return rows;
+    })();
 
     if (onlyActive) {
-      query = query.eq('is_active', true);
+      inflightActive = reqPromise;
+    } else {
+      inflightAll = reqPromise;
     }
 
-    const { data, error } = await query;
-    if (error) throw error;
-
-    if (!onlyActive) {
-      cachedMenus = Array.isArray(data) ? data : [];
-      lastFetchedAt = now;
+    try {
+      const rows = await reqPromise;
+      return rows.slice();
+    } finally {
+      if (onlyActive && inflightActive === reqPromise) {
+        inflightActive = null;
+      } else if (!onlyActive && inflightAll === reqPromise) {
+        inflightAll = null;
+      }
     }
-    return Array.isArray(data) ? data : [];
   }
 
   function clearCache() {
+    cacheVersion += 1;
     cachedMenus = null;
     lastFetchedAt = 0;
+    cachedActiveMenus = null;
+    activeFetchedAt = 0;
+    inflightAll = null;
+    inflightActive = null;
   }
 
   function buildSelectElement(menus, selectedValue, className) {
@@ -472,8 +527,10 @@
       }
     };
 
-    if (cachedMenus) {
+    if (cachedMenus && (!cachedActiveMenus || lastFetchedAt >= activeFetchedAt)) {
       fillOptions(cachedMenus.filter((m) => m.is_active));
+    } else if (cachedActiveMenus) {
+      fillOptions(cachedActiveMenus.slice());
     } else {
       select.appendChild(makeEl('option', { value: selectedValue || '', textContent: selectedValue || 'Memuat menu...' }));
     }
