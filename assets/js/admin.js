@@ -1325,34 +1325,14 @@
   }
 
 
-  async function fetchPaymentMethodBreakdown(client, dateStr, workerId) {
-    try {
-      const bounds = H.wibDayBounds(dateStr);
-      let q = client
-        .from('transaction_payments')
-        .select('amount, payment_method')
-        .eq('status', 'valid')
-        .gte('received_at', bounds.start)
-        .lt('received_at', bounds.end);
-      if (workerId && workerId !== 'all') {
-        q = q.eq('received_by', workerId);
-      }
-      const { data, error } = await q;
-      if (error || !Array.isArray(data)) {
-        return { cash: 0, qris: 0, transfer: 0, ok: false };
-      }
-      const res = { cash: 0, qris: 0, transfer: 0, ok: true };
-      data.forEach((p) => {
-        const amt = Number(p.amount || 0);
-        const m = String(p.payment_method || 'cash').toLowerCase();
-        if (m === 'qris') res.qris += amt;
-        else if (m === 'transfer') res.transfer += amt;
-        else res.cash += amt;
-      });
-      return res;
-    } catch (_e) {
-      return { cash: 0, qris: 0, transfer: 0, ok: false };
-    }
+  function methodBreakdownFromRpc(data, cashKey, qrisKey, transferKey) {
+    const d = data && typeof data === 'object' ? data : {};
+    return {
+      cash: Number(d[cashKey] || 0) || 0,
+      qris: Number(d[qrisKey] || 0) || 0,
+      transfer: Number(d[transferKey] || 0) || 0,
+      ok: d[cashKey] != null && d[qrisKey] != null && d[transferKey] != null
+    };
   }
 
 
@@ -1504,7 +1484,7 @@
           return;
         }
         updateDebtNavBadge(data.unpaid_count_all_time);
-        state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, 'all');
+        state.lastMethodBreakdown = methodBreakdownFromRpc(data, 'tunai_received_today', 'qris_received_today', 'transfer_received_today');
         state.lastUnremitted = await fetchUnremittedCash(state.client);
         if (token !== state.dashSummaryToken) return;
         renderAdminSummaryCard(data);
@@ -1540,7 +1520,7 @@
         renderSummaryError(dom.dashSummaryCard, target.full_name.toUpperCase(), mapped.message, theme, loadDashSummary);
         return;
       }
-      state.lastMethodBreakdown = await fetchPaymentMethodBreakdown(state.client, state.selectedDate, target.id);
+      state.lastMethodBreakdown = methodBreakdownFromRpc(data, 'tunai_received_total', 'qris_received_total', 'transfer_received_total');
       state.lastUnremitted = await fetchUnremittedCash(state.client);
       if (token !== state.dashSummaryToken) return;
       renderWorkerTabSummaryCard(data);
